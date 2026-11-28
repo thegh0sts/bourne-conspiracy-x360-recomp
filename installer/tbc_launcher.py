@@ -32,8 +32,9 @@ import tbc_config as cfg
 import tbc_reticle
 import xex_achievements
 from launcher_text import tr, tr_label
-from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_HOME, InstallView,
-                           data_home, desktop_dir, install_info_path, make_root, open_path, start_game)
+from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_EXE_NAME, LAUNCHER_HOME,
+                           InstallView, data_home, desktop_dir, install_info_path, make_root, open_path,
+                           shortcut_path, shortcut_target, start_game, write_shortcut)
 
 VERSION = "0.3.6"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
@@ -88,8 +89,36 @@ RES_SIZE = {"1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160),
             ULTRAWIDE[0]: (2560, 1080), ULTRAWIDE[1]: (3440, 1440), ULTRAWIDE[2]: (3840, 1600)}
 
 
+# Render threads (Graphics tab, native renderer), as in the 007 launcher: 1 = the renderer alone (original), 2 = plus
+# the draw-recording thread (native-plugin/patches/0022, BOTS_GFX_RECORD_THREAD), 3 = plus the texture worker (0025,
+# from 007's 0099, BOTS_GFX_WORKER), 4 = plus the upload worker (0027, from 007's 0103, BOTS_GFX_UPLOAD_WORKER). Each
+# includes the ones before it. Auto (the default) picks by the PC's logical processors, since the game keeps several
+# busy itself: 4 with 12 or more, 3 with 8, 2 with 4, else 1 (007's rule).
+RENDER_THREADS = ["Auto", "1 (original)", "2", "3", "4"]
+
+
+def auto_render_threads():
+    n = os.cpu_count() or 4
+    return 4 if n >= 12 else 3 if n >= 8 else 2 if n >= 4 else 1
+
+
+def render_thread_count(value):
+    if value == "Auto" or value not in RENDER_THREADS:
+        return auto_render_threads()
+    return 1 if value == RENDER_THREADS[1] else int(value)
+
+
+# Screen ratio (Display tab): which of the two lists the output resolution is chosen from.
+RATIOS = ["16:9", "21:9"]
+
+
 def is_ultrawide(resolution):
     return resolution in ULTRAWIDE
+
+
+def ratio_resolutions(ratio):
+    """The output resolutions offered for a screen ratio."""
+    return list(ULTRAWIDE) if ratio == RATIOS[1] else list(RESOLUTIONS)
 
 
 def picture_width(resolution):
@@ -113,20 +142,19 @@ SCALE_FACTOR = {SCALES[0]: 1, SCALES[1]: 1.5, SCALES[2]: 2, SCALES[3]: 3}
 
 def render_scales(resolution):
     """Render resolutions offered for an output resolution: the 16:9 list for 16:9 outputs; for
-    an ultrawide output, its own shape at 720, 1080, 1440 and 2160 lines plus its exact size."""
+    an ultrawide output, its own shape at 720, 1080 and 1440 lines plus its exact size (no 2160: at
+    5160×2160 and wider it's too demanding)."""
     if not is_ultrawide(resolution):
         return list(SCALES)
     pw = picture_width(resolution)
     w, h = RES_SIZE[resolution]
     out = []
-    for k in sorted({1, 1.5, 2, 3, h / 720}):
+    for k in sorted({1, 1.5, 2, h / 720}):
         label = f"{round(pw * k)}×{round(720 * k)}"
         if k == 1:
             label += " (original height)"
         elif abs(k - h / 720) < 1e-6:
             label += " (your screen)"
-        elif k == 3:
-            label += " (very demanding)"
         out.append(label)
     return out
 
@@ -341,6 +369,7 @@ def kbm_binds(s):
 DEFAULTS = {
     "renderer": RENDERERS[0],
     "fullscreen": False,
+    "screen_ratio": "16:9",
     "resolution": "Original (720p)",
     "render_scale": SCALES[0],
     "aa": "Off",
@@ -355,7 +384,7 @@ DEFAULTS = {
     "brightness": 100,
     "texture_filtering": "Anisotropic 16x",
     # The native renderer records its Vulkan commands on a second thread (renderer patch 0022).
-    "render_thread": True,
+    "render_threads": "Auto",
     "fps": "30 (original)",
     "motion_blur": True,
     "depth_of_field": True,
@@ -396,6 +425,11 @@ def load_settings():
     except (OSError, ValueError):
         pass
     s["render_scale"] = OLD_SCALE_NAMES.get(s["render_scale"], s["render_scale"])
+    if "render_threads" not in stored and "render_thread" in stored:  # 0.3.6 and earlier: a Second render thread
+        s["render_threads"] = "Auto" if stored["render_thread"] else RENDER_THREADS[1]  # switch (on by default)
+    if s.get("render_threads") not in RENDER_THREADS:
+        s["render_threads"] = "Auto"
+    s.pop("render_thread", None)
     if stored.get("input_device") not in INPUT_DEVICES:  # 0.3.6 and earlier: a "Keyboard and mouse" tick box
         s["input_device"] = INPUT_DEVICES[1] if s.get("kbm") else INPUT_DEVICES[0]
     s["kbm"] = s["input_device"] == INPUT_DEVICES[1]
@@ -407,6 +441,7 @@ def load_settings():
     if is_ultrawide(s["resolution"]) and RENDERER_PLUGIN.get(s.get("renderer")) != "native":
         s["resolution"] = DEFAULTS["resolution"]
     s["render_scale"] = matching_scale(s["resolution"], s["render_scale"])
+    s["screen_ratio"] = RATIOS[1] if is_ultrawide(s["resolution"]) else RATIOS[0]  # follows the saved output
     if s.get("fps_counter") not in FPS_COUNTER:  # 0.2.8 and earlier: a Show FPS counter checkbox
         s["fps_counter"] = "FPS" if s.get("show_fps") else "Off"
     s.pop("show_fps", None)
@@ -436,6 +471,49 @@ def load_install():
     except (OSError, ValueError, KeyError):
         pass
     return None
+
+
+def repair_launcher_and_shortcut(info):
+    """At start (Windows, the packaged launcher only; in the background): keep the launcher copy beside the game,
+    which the desktop shortcut starts, at this version, and the shortcut itself in place.
+
+    1. The copy: "Download and update" saves a new launcher under the launcher's settings folder and starts it, but
+       the shortcut still started the old copy beside the game (copied there at install), so a launcher-only update
+       didn't stick until a reinstall. Now a newer launcher copies itself over that copy (never an older one over a
+       newer: the version that wrote it is kept as "launcher_version" in launcher.json).
+    2. The shortcut: on the desktop Windows shows (desktop_dir; up to 0.3.6 the installer could put it in a desktop
+       folder OneDrive had moved away), created again if it's missing, or if it starts a program that's gone or isn't
+       that copy."""
+    if not IS_WINDOWS or not getattr(sys, "frozen", False):
+        return
+    root = Path(info.get("root") or Path(info["exe"]).parent)
+    copy = root / f"{LAUNCHER_EXE_NAME}.exe"
+    me = Path(sys.executable)
+    try:
+        path = install_info_path()
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        known = stored.get("launcher_version", "0")
+        if me.resolve() != copy.resolve():
+            if not copy.is_file() or version_key(VERSION) >= version_key(known):
+                shutil.copy2(me, copy)
+                stored["launcher_version"] = VERSION
+                path.write_text(json.dumps(stored, indent=2), encoding="utf-8")
+        elif known != VERSION:
+            stored["launcher_version"] = VERSION
+            path.write_text(json.dumps(stored, indent=2), encoding="utf-8")
+    except (OSError, ValueError, KeyError):  # the copy in use by another launcher, unreadable settings: next time
+        pass
+    try:
+        target = copy if copy.is_file() else me
+        lnk = shortcut_path()
+        current = shortcut_target(lnk) if lnk.is_file() else None
+        if current and Path(current).is_file() and \
+                os.path.normcase(os.path.abspath(current)) == os.path.normcase(os.path.abspath(target)):
+            return
+        icon = root / "icon.ico"
+        write_shortcut(lnk, target, "", target.parent, icon if icon.exists() else None)
+    except OSError:
+        pass
 
 
 def save_install(exe, game, root=None):
@@ -1110,10 +1188,14 @@ def game_env(s):
         aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
         if aniso:
             env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
-        # Second render thread (native-plugin/patches/0022-record-thread, from the 007 port): the
-        # renderer hands its Vulkan recording to a worker thread. Always set, 1 or 0, so a value
-        # left in the environment can't override the launcher.
-        env["BOTS_GFX_RECORD_THREAD"] = "1" if s.get("render_thread", True) else "0"
+        # Render threads (RENDER_THREADS; native-plugin/patches 0022, 0025 and 0027, from the 007 port): 2 hands the
+        # Vulkan recording to a worker thread, 3 also splits big texture copies with a second worker, 4 also does big
+        # guest-memory upload copies on a third. Always set, 1 or 0, so a value left in the environment can't override
+        # the launcher.
+        threads = render_thread_count(s.get("render_threads"))
+        env["BOTS_GFX_RECORD_THREAD"] = "1" if threads >= 2 else "0"
+        env["BOTS_GFX_WORKER"] = "1" if threads >= 3 else "0"
+        env["BOTS_GFX_UPLOAD_WORKER"] = "1" if threads >= 4 else "0"
     return env
 
 
@@ -1358,21 +1440,29 @@ def slide_switch(parent, v, bg):
 
 def resolution_label(value):
     """An output or render resolution on its button: its height ("1920×1080 (...)" is "1080p"); "4K" and the
-    original stay as they are named; an ultrawide output is "UW" and its height."""
+    original stay as they are named (an ultrawide output too: the screen ratio above it says it's 21:9)."""
     if value == RESOLUTIONS[0]:
         return "720p"
     m = re.match(r"^(\d+)×(\d+)", value)
     if not m:
         return value
-    if value in ULTRAWIDE:
-        return f"UW {m.group(2)}p"
     return f"{m.group(2)}p"
+
+
+def render_label(value):
+    """A render resolution on its button: 16:9 ones by height as resolution_label ("1440p"); an ultrawide one "UW"
+    and its height ("UW 1440p"), so a 21:9 list doesn't read like the 16:9 one."""
+    m = re.match(r"^(\d+)×(\d+)", value)
+    if m and int(m.group(1)) * 9 > int(m.group(2)) * 17:  # wider than 16:9
+        return f"UW {m.group(2)}p"
+    return resolution_label(value)
 
 
 # Button texts for the settings shown as button groups: shorter than the saved values (which stay as they were,
 # so existing settings keep working). Translated with tr_label.
 CHOICE_LABELS = {
     "renderer": {RENDERERS[0]: "Native", RENDERERS[1]: "Xenos"},
+    "render_threads": {RENDER_THREADS[1]: "1"},
     "render_path": {RENDER_PATHS[0]: "Auto", RENDER_PATHS[1]: "RTV", RENDER_PATHS[2]: "ROV"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "FXAA strong"},
@@ -1493,38 +1583,40 @@ class SettingsView(tk.Frame):
         note(box, 1, "Native (Vulkan) is recommended. Xenos (Direct3D 12) is the fallback if the native renderer has "
                      "trouble on your PC.")
         self._toggle(box, 2, "fullscreen", "Fullscreen")
-        self._choice(box, 3, "resolution", "Output resolution", self._resolutions(), per_row=4,
-                     texts=resolution_label)
-        note(box, 4, "The size of the picture on your screen. Ultrawide outputs (UW) are experimental and need the "
-                     "native renderer.")
-        self._choice(box, 5, "render_scale", "Render resolution (sharper, slower)", render_scales(self.s["resolution"]),
-                     texts=resolution_label)
-        note(box, 6, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper and "
+        self._choice(box, 3, "screen_ratio", "Screen ratio", RATIOS)
+        note(box, 4, "Your screen's shape. 21:9 (ultrawide) is experimental and needs the native renderer.")
+        self._choice(box, 5, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
+                     per_row=4, texts=resolution_label)
+        note(box, 6, "The size of the picture on your screen.")
+        self._choice(box, 7, "render_scale", "Render resolution (sharper, slower)", render_scales(self.s["resolution"]),
+                     per_row=4, texts=render_label)
+        note(box, 8, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper and "
                      "slower.")
         self.vars["renderer"].trace_add("write", lambda *_: self._display_changed())
         self.vars["resolution"].trace_add("write", lambda *_: self._display_changed())
+        self.vars["screen_ratio"].trace_add("write", lambda *_: self._display_changed())
         # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
         # language "Same as game", the whole launcher follows it too.
         self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
-        self._choice(box, 7, "render_path", "Graphics path", RENDER_PATHS)
-        note(box, 8, "Xenos only: how it imitates the Xbox 360's framebuffer memory. Auto uses ROV above 720p.")
-        self._choice(box, 9, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
-        note(box, 10, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
+        self._choice(box, 9, "render_path", "Graphics path", RENDER_PATHS)
+        note(box, 10, "Xenos only: how it imitates the Xbox 360's framebuffer memory. Auto uses ROV above 720p.")
+        self._choice(box, 11, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
+        note(box, 12, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
                       "sharpens.")
-        self._choice(box, 11, "aa", "Anti-aliasing", AA)
+        self._choice(box, 13, "aa", "Anti-aliasing", AA)
         self._display_changed()  # hide the Xenos-only settings for the native renderer
-        self._choice(box, 12, "fps", "Frame rate", FPS)
+        self._choice(box, 14, "fps", "Frame rate", FPS)
         # Above 60, scripted scenes can stall (README, Known issues); the driver's frame generation
         # on top of 60 is the smooth option until that's fixed.
-        note(box, 13, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
+        note(box, 15, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
                       "motion, keep 60 and turn on your graphics driver's frame generation (NVIDIA Smooth Motion, AMD "
                       "Fluid Motion Frames).")
-        self._choice(box, 14, "fps_counter", "FPS counter", FPS_COUNTER)
-        self._toggle(box, 15, "vsync", "VSync")
-        note(box, 16, "Off may tear, but can be faster.")
-        self._toggle(box, 17, "original_pacing", "Original Xbox 360 frame pacing")
-        note(box, 18, "Paces frames as the console did: slower.")
-        self._toggle(box, 19, "achievement_popups", "Achievement pop-ups")
+        self._choice(box, 16, "fps_counter", "FPS counter", FPS_COUNTER)
+        self._toggle(box, 17, "vsync", "VSync")
+        note(box, 18, "Off may tear, but can be faster.")
+        self._toggle(box, 19, "original_pacing", "Original Xbox 360 frame pacing")
+        note(box, 20, "Paces frames as the console did: slower.")
+        self._toggle(box, 21, "achievement_popups", "Achievement pop-ups")
 
         box = self._page("Graphics")
         for row, (key, text) in enumerate((("motion_blur", "Motion blur"), ("depth_of_field", "Depth of field"),
@@ -1536,9 +1628,12 @@ class SettingsView(tk.Frame):
         self._choice(box, 7, "texture_filtering", "Texture filtering", TEXTURE_FILTERING)
         note(box, 8, "Native renderer only: keeps floors, roads and walls sharp at an angle. The HUD and text keep "
                      "the game's own filtering.")
-        self._toggle(box, 9, "render_thread", "Second render thread")
-        note(box, 10, "Native renderer only: records the GPU's work on another CPU thread, for a higher frame rate in "
-                      "busy scenes. Turn it off if the picture shows glitches.")
+        self._choice(box, 9, "render_threads", "Render threads", RENDER_THREADS)
+        note(box, 10, tr("Native renderer only. 2 records the drawing on a second thread: faster in busy scenes. 3 also "
+                         "copies textures on a third thread, for fewer hitches when areas load. 4 also copies the "
+                         "game's changing data on a fourth. Auto picks {n} on this PC. Go back to 1 if the picture "
+                         "flickers or objects go missing.", n=auto_render_threads()))
+        self._display_changed()  # hidden with Xenos
 
         box = self._page("Camera")
         self._slider(box, 0, "fov", "Field of view (%)", 80, 140, 5)
@@ -1644,7 +1739,8 @@ class SettingsView(tk.Frame):
             row += 2
         note(box, row, "The Bourne Conspiracy is a trademark of its owners. This project is not affiliated with or "
                        "endorsed by Microsoft, Activision, High Moon Studios or the Ludlum estate.")
-        self.show_tab(self.s.get("tab") if self.s.get("tab") in TABS else "Display")
+        # Opens on Game files; rebuilt for another launcher language (settings given), it stays on the same tab.
+        self.show_tab(self.s.get("tab") if settings and self.s.get("tab") in TABS else TABS[0])
 
         foot = tk.Frame(self, bg=BG)
         foot.pack(side="bottom", fill="x", padx=28, pady=18)
@@ -1868,9 +1964,8 @@ class SettingsView(tk.Frame):
             self.refresh_achievements()
 
     def _resolutions(self):
-        """Output resolutions: the ultrawide ones only with the native renderer."""
-        native = RENDERER_PLUGIN.get(self.vars["renderer"].get()) == "native"
-        return RESOLUTIONS + (ULTRAWIDE if native else [])
+        """Output resolutions: the chosen screen ratio's (21:9 only with the native renderer)."""
+        return ratio_resolutions(self.vars["screen_ratio"].get())
 
     def _display_changed(self):
         """Keep the output and render resolutions consistent with the renderer and each other."""
@@ -1889,10 +1984,29 @@ class SettingsView(tk.Frame):
         if not IS_WINDOWS and "upscale" in self.combos:  # Linux: no FidelityFX filters to choose from
             for widget in (self.combos["upscale"], self.combo_labels["upscale"]):
                 widget.grid_remove()
+        # Screen ratio: 21:9 (ultrawide) needs the native renderer, so with Xenos the choice is hidden and 16:9.
+        native = RENDERER_PLUGIN.get(self.vars["renderer"].get()) == "native"
+        for widget in (self.combos["screen_ratio"], self.combo_labels["screen_ratio"]):
+            if native:
+                widget.grid()
+            else:
+                widget.grid_remove()
+        # Render threads (Graphics tab) are the native renderer's: hidden with Xenos too (built after this tab).
+        if "render_threads" in self.combos:
+            for widget in (self.combos["render_threads"], self.combo_labels["render_threads"]):
+                if native:
+                    widget.grid()
+                else:
+                    widget.grid_remove()
+        if not native and self.vars["screen_ratio"].get() != RATIOS[0]:
+            self.vars["screen_ratio"].set(RATIOS[0])  # re-enters
+            return
         resolutions = self._resolutions()
         self._set_combo_values("resolution", resolutions)
         if self.vars["resolution"].get() not in resolutions:
-            self.vars["resolution"].set("1440p")  # an ultrawide output with Xenos: nearest 16:9; re-enters
+            # The other ratio's output was chosen: its counterpart (1440p <-> 3440x1440), else the ratio's default.
+            fallback = ULTRAWIDE[1] if self.vars["screen_ratio"].get() == RATIOS[1] else "1440p"
+            self.vars["resolution"].set(fallback)  # re-enters
             return
         resolution = self.vars["resolution"].get()
         self._set_combo_values("render_scale", render_scales(resolution))
@@ -2309,6 +2423,7 @@ class Launcher:
                                                          s.get("language") if load_install() else None))
         info = load_install()
         if info:
+            threading.Thread(target=repair_launcher_and_shortcut, args=(info,), daemon=True).start()
             self.show_settings(info)
         else:
             self.show_install(first_time=True)

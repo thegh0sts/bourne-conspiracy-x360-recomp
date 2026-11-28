@@ -19,6 +19,7 @@
 #include "crash_win.h"
 #include "debug_tools.h"
 #include "display_refresh.h"
+#include "gpu_lost.h"
 #include "fps_overlay.h"
 #include "kbm_config.h"
 #include "kbm_move.h"
@@ -71,6 +72,7 @@ class TbcApp : public rex::ReXApp {
 
   void OnPostInitLogging() override {
     tbc::crash::Install();
+    tbc::gpu_lost::Install();
     tbc::LogVersion();
   }
 

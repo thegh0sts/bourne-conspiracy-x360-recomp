@@ -760,6 +760,16 @@ TEXT = {
         'Rendu natif uniquement : garde les sols, routes et murs nets vus de biais. Le HUD et le texte gardent le filtrage du jeu.',
         'Solo renderizador nativo: mantiene nítidos suelos, carreteras y paredes en ángulo. El HUD y el texto conservan el filtrado del juego.',
         'Solo renderer nativo: mantiene nitidi pavimenti, strade e muri visti di sbieco. HUD e testo mantengono il filtraggio del gioco.'),
+    'Render threads': (
+        'Render-Threads',
+        'Threads de rendu',
+        'Hilos de renderizado',
+        'Thread di rendering'),
+    "Native renderer only. 2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go missing.": (
+        'Nur nativer Renderer. 2 zeichnet die Befehle in einem zweiten Thread auf: schneller in vollen Szenen. 3 kopiert zusätzlich Texturen in einem dritten Thread, für weniger Ruckler beim Laden von Bereichen. 4 kopiert außerdem die sich ändernden Daten des Spiels in einem vierten. Auto wählt auf diesem PC {n}. Zurück auf 1, wenn das Bild flackert oder Objekte fehlen.',
+        "Rendu natif uniquement. 2 enregistre le rendu sur un deuxième thread : plus rapide dans les scènes chargées. 3 copie aussi les textures sur un troisième thread, pour moins d'à-coups au chargement des zones. 4 copie en plus les données changeantes du jeu sur un quatrième. Auto choisit {n} sur ce PC. Revenez à 1 si l'image scintille ou si des objets disparaissent.",
+        'Solo renderizador nativo. 2 graba el dibujado en un segundo hilo: más rápido en escenas cargadas. 3 también copia las texturas en un tercer hilo, para menos tirones al cargar zonas. 4 copia además los datos cambiantes del juego en un cuarto. Automático elige {n} en este PC. Vuelve a 1 si la imagen parpadea o faltan objetos.',
+        "Solo renderer nativo. 2 registra il disegno su un secondo thread: più veloce nelle scene affollate. 3 copia anche le texture su un terzo thread, per meno scatti quando si caricano le zone. 4 copia inoltre i dati che cambiano del gioco su un quarto. Automatico sceglie {n} su questo PC. Torna a 1 se l'immagine sfarfalla o mancano oggetti."),
     "Native renderer only: records the GPU's work on another CPU thread, for a higher frame rate in busy scenes. Turn it off if the picture shows glitches.": (
         'Nur nativer Renderer: zeichnet die Arbeit der GPU in einem weiteren CPU-Thread auf, für mehr Bilder pro Sekunde in vollen Szenen. Schalte es aus, wenn das Bild Fehler zeigt.',
         "Rendu natif uniquement : enregistre le travail du GPU sur un autre thread CPU, pour plus d'images par seconde dans les scènes chargées. Désactivez-le si l'image présente des défauts.",
@@ -820,16 +830,21 @@ TEXT = {
         "Le rendu Vulkan natif, les rapports de plantage et l'analyseur de fuites. Licence BSD 3-Clause.",
         'El renderizador Vulkan nativo, los informes de fallos y el escáner de filtraciones. Licencia BSD 3-Clause.',
         'Il renderer Vulkan nativo, i rapporti di crash e lo scanner di fughe. Licenza BSD 3-Clause.'),
-    'The size of the picture on your screen. Ultrawide outputs (UW) are experimental and need the native renderer.': (
-        'Die Größe des Bildes auf deinem Bildschirm. Ultrawide-Ausgaben (UW) sind experimentell und brauchen den nativen Renderer.',
-        "La taille de l'image sur votre écran. Les sorties ultralarges (UW) sont expérimentales et nécessitent le rendu natif.",
-        'El tamaño de la imagen en tu pantalla. Las salidas ultrapanorámicas (UW) son experimentales y necesitan el renderizador nativo.',
-        "La dimensione dell'immagine sul tuo schermo. Le uscite ultrawide (UW) sono sperimentali e richiedono il renderer nativo."),
-    "Xenos only: how it imitates the Xbox 360's framebuffer memory. Auto uses ROV above 720p.": (
-        'Nur Xenos: wie es den Bildspeicher der Xbox 360 nachbildet. Automatisch nutzt ROV über 720p.',
-        "Xenos uniquement : comment il imite la mémoire d'image de la Xbox 360. Auto utilise ROV au-delà de 720p.",
-        'Solo Xenos: cómo imita la memoria de imagen de la Xbox 360. Automático usa ROV por encima de 720p.',
-        "Solo Xenos: come imita la memoria dell'immagine della Xbox 360. Automatico usa ROV sopra i 720p."),
+    'Screen ratio': (
+        'Bildseitenverhältnis',
+        "Format d'écran",
+        'Relación de pantalla',
+        'Rapporto dello schermo'),
+    "Your screen's shape. 21:9 (ultrawide) is experimental and needs the native renderer.": (
+        'Die Form deines Bildschirms. 21:9 (Ultrawide) ist experimentell und braucht den nativen Renderer.',
+        "La forme de votre écran. Le 21:9 (ultralarge) est expérimental et nécessite le rendu natif.",
+        'La forma de tu pantalla. 21:9 (ultrapanorámico) es experimental y necesita el renderizador nativo.',
+        "La forma del tuo schermo. Il 21:9 (ultrawide) è sperimentale e richiede il renderer nativo."),
+    'The size of the picture on your screen.': (
+        'Die Größe des Bildes auf deinem Bildschirm.',
+        "La taille de l'image sur votre écran.",
+        'El tamaño de la imagen en tu pantalla.',
+        "La dimensione dell'immagine sul tuo schermo."),
     'By nikolaygorb: the GPU-wait hook, display refresh matching and the XMA audio decoder fixes. MIT licence.': (
         'Von nikolaygorb: der GPU-Warte-Hook, die Anpassung an die Bildwiederholrate und die Korrekturen am XMA-Audiodecoder. MIT-Lizenz.',
         "Par nikolaygorb : le hook d'attente GPU, l'adaptation au taux de rafraîchissement et les correctifs du décodeur audio XMA. Licence MIT.",

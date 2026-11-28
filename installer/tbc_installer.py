@@ -105,9 +105,21 @@ def open_path(path):
 
 
 def desktop_dir() -> Path:
-    """The desktop folder (Linux: XDG_DESKTOP_DIR from user-dirs.dirs, else ~/Desktop); home if there's none."""
+    """The desktop folder (Linux: XDG_DESKTOP_DIR from user-dirs.dirs, else ~/Desktop); home if there's none.
+    Windows: the folder Windows itself shows as the desktop. OneDrive's folder backup (on by default on many
+    Windows 11 PCs) moves it to %USERPROFILE%\\OneDrive\\Desktop; up to 0.3.6 the shortcut and crash reports
+    went to %USERPROFILE%\\Desktop regardless, where the player couldn't see them (007's installer found this)."""
     if IS_WINDOWS:
         d = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            # CSIDL_DESKTOPDIRECTORY
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value:
+                if Path(buf.value).is_dir():
+                    d = Path(buf.value)
+        except (AttributeError, OSError, ValueError):
+            pass
     else:
         d = Path.home() / "Desktop"
         try:
@@ -118,6 +130,41 @@ def desktop_dir() -> Path:
         except OSError:
             pass
     return d if d.is_dir() else Path.home()
+
+
+def shortcut_path() -> Path:
+    """The desktop shortcut (Windows)."""
+    return desktop_dir() / f"{APP_NAME}.lnk"
+
+
+def _ps_quote(p) -> str:
+    return str(p).replace("'", "''")
+
+
+def write_shortcut(lnk: Path, target: Path, args: str, workdir: Path, icon: Path = None) -> bool:
+    """Creates (or replaces) a Windows shortcut; True when the .lnk file is really there afterwards (PowerShell can
+    exit 0 without writing it)."""
+    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');"
+          "$s.TargetPath='{exe}';$s.Arguments='{args}';"
+          "$s.WorkingDirectory='{wd}';{icon}$s.Save()").format(
+        lnk=_ps_quote(lnk), exe=_ps_quote(target), args=_ps_quote(args), wd=_ps_quote(workdir),
+        icon=f"$s.IconLocation='{_ps_quote(icon)},0';" if icon and Path(icon).exists() else "")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=NO_WINDOW, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and lnk.is_file()
+
+
+def shortcut_target(lnk: Path):
+    """The program a Windows shortcut starts, or None if it can't be read."""
+    ps = f"(New-Object -ComObject WScript.Shell).CreateShortcut('{_ps_quote(lnk)}').TargetPath"
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=NO_WINDOW, timeout=60,
+                           capture_output=True, text=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip() or None if r.returncode == 0 else None
 
 
 def extract_zip(zip_path: Path, dest: Path):
@@ -876,16 +923,13 @@ class Installer:
                 target, args, wd = launcher, "", self.root
             except OSError as e:
                 self.log(f"Couldn't copy the launcher next to the game: {e}")
-        desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
-        lnk = desktop / f"{APP_NAME}.lnk"
-        q = lambda p: str(p).replace("'", "''")
-        ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');"
-              "$s.TargetPath='{exe}';$s.Arguments='{args}';"
-              "$s.WorkingDirectory='{wd}';{icon}$s.Save()").format(
-            lnk=q(lnk), exe=q(target), args=q(args), wd=q(wd),
-            icon=f"$s.IconLocation='{q(icon)},0';" if icon.exists() else "")
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=NO_WINDOW)
-        self.log("Desktop shortcut created." if r.returncode == 0 else "Couldn't create desktop shortcut.")
+        # The desktop Windows shows (desktop_dir: OneDrive can move it), and checked afterwards: PowerShell can
+        # report success without writing the file.
+        lnk = shortcut_path()
+        if write_shortcut(lnk, target, args, wd, icon if icon.exists() else None):
+            self.log(f"Desktop shortcut created: {lnk}")
+        else:
+            self.log(f"Couldn't create the desktop shortcut ({lnk}).")
 
     def run(self):
         try:

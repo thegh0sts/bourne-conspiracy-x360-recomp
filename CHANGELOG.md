@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.7 (2026-11-29)
+
+SMAA anti-aliasing, a faster native renderer (from the 007 port), shaders built at the first start instead of during play, the depth-of-field dot grid fixed, VSync on the native renderer, and a Linux launcher build. Xenos is removed. Needs a reinstall (**Reinstall now** in the launcher): the game code and the bundled SDK (`tbc18`) changed.
 
 ### Launcher and installer
 - **Linux launcher built on GitHub** (`.github/workflows/linux.yml`, like `launcher.yml` for Windows): a version tag, or Actions > Linux launcher > Run workflow, builds `BourneConspiracy-linux-x86_64` in the Linux build image and, for a tag, attaches it to the tag's draft release. The build image and the Linux SDK bundle are reused from ghcr.io and the "sdk" release, and built and uploaded there when missing (docs/linux.md).

@@ -4,9 +4,26 @@ A native Windows port of *Robert Ludlum's The Bourne Conspiracy* (Xbox 360, titl
 
 **This repository contains no game files.** You need your own legally obtained copy of the game.
 
-## Install and update
+## Status
 
-For players: download **`BourneConspiracy.exe`** from the [latest release](https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest) and run it. It builds the game on your PC from your own disc image (it installs the Visual Studio build tools it needs), then becomes the launcher.
+**Fully playable.** The whole game has been played through from start to finish at 60 FPS, on the native Vulkan renderer.
+
+## Requirements
+
+- Windows 10/11, x64, with a graphics card and driver that support Vulkan. (Linux: an experimental build, `BourneConspiracy-linux-x86_64`, is on the releases page.)
+- Your own Xbox 360 disc image of the game, as an `.iso` file. The installer reads the game straight from it: there's nothing to extract or copy by hand.
+- An internet connection for the first install, if the C++ build tools aren't on your PC yet (the installer downloads them), and some free disk space for the game files and the build.
+
+## Install
+
+1. Make an `.iso` image of your own game disc, if you don't have one yet.
+2. Download **`BourneConspiracy.exe`** from the [latest release](https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest) and run it.
+3. Choose your `.iso` file and where to install, then click **Install**. The installer checks that the image is The Bourne Conspiracy, extracts the game files from it, installs the Visual Studio C++ build tools if they're missing (several GB, 10-30 minutes), and builds the game on your PC. The first install takes a while (the game's code is compiled on your PC); if it stops, run it again and it resumes.
+4. When it's done, `BourneConspiracy.exe` becomes the launcher, with a desktop shortcut: pick your settings and click **Play**.
+
+Keep your `.iso`: updates need it.
+
+## Update
 
 **Every new release needs the game reinstalled.** Each release changes the game's code, and the game is built on your PC, so the new code only takes effect once it's rebuilt:
 
@@ -14,37 +31,28 @@ For players: download **`BourneConspiracy.exe`** from the [latest release](https
 2. The new launcher shows a red notice that the game needs rebuilding. Click **Reinstall now** (or **Reinstall from a disc image...**) and pick your disc image again. Keep your ISO for this.
 3. Wait for the build (several minutes; the game files aren't extracted again if they're already there).
 
-## Status
+## Building from source (developers)
 
-Early, but playable: boots through the intro videos and main menu into gameplay, tested through the first levels.
+Players don't need this: the installer above does all of it. To build the game yourself from this repository:
 
-## Requirements
-
-- Windows 10/11, x64
 - Visual Studio 2026 (or 2022) with **Desktop development with C++** and **C++ Clang tools for Windows**
-- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk/releases) **v0.10.1**, extracted to e.g. `C:\rexglue-sdk`
+- Python 3 on PATH
 - Your own Xbox 360 disc image of the game
-
-## Setup
 
 1. Extract the game from your ISO with [extract-xiso](https://github.com/XboxDev/extract-xiso):
    ```
    extract-xiso -s -d "<path>\tbc-game" "<path>\game.iso"
    ```
 2. Place the extracted folder so it matches the paths in `tbc_manifest.toml` (by default `../bourne-conspiracy-x360-port/tbc-game` relative to this repo), or edit `game_root` and `file_path` in the manifest to point at it.
+3. From an **x64 Native Tools Command Prompt for VS**, in this folder, build the ReXGlue SDK v0.10.1 with this port's patches and the native renderer (into `C:\rexglue-src`), then the game:
+   ```
+   tools\build_native.bat
+   cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-src/rexglue-sdk/out/install/win-amd64
+   cmake --build out\build\win-amd64-relwithdebinfo
+   ```
+   The first game build runs ReXGlue code generation (about 2 minutes) and then compiles the generated code, which takes a while. `installer\build_installer.bat` then packs the launcher and installer, `installer\dist\BourneConspiracy.exe`.
 
-## Build
-
-From an **x64 Native Tools Command Prompt for VS**, in this folder:
-
-```
-cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-sdk
-cmake --build out\build\win-amd64-relwithdebinfo
-```
-
-The first build runs ReXGlue code generation (about 2 minutes) and then compiles the generated code, which takes a while.
-
-## Run
+### Run
 
 Double-click `run_tbc.bat`, or:
 
@@ -69,9 +77,8 @@ The launcher also turns off the graphics plugin's imitation of the Xbox 360 vbla
 
 **Native renderer (0.2.3; the only renderer since 0.3.7).** The game draws with Skullburglar's native Vulkan renderer. Until 0.3.6 the launcher's **Renderer** setting could also pick ReXGlue's Xenos (Direct3D 12); that choice is gone. Native draws the game's graphics as ordinary Vulkan rendering instead of imitating the Xbox 360's EDRAM, and in testing it ran smoothly at 720p, 1440p and 4K render resolution on an RTX 4080 Super, where Xenos drops to the 40s at 1440p and about 22 at 4K (figures below). It needs the game's 2x MSAA off, which is now the default (`src/msaa.cpp`). The FPS figures and the notes on the graphics path below were measured with Xenos, and are kept for the record.
 
-**60 FPS is experimental.** Keep these caveats in mind:
+**60 FPS has been played through.** The original game was only ever tuned for 30 FPS, but the whole game has now been played from start to finish at 60. If something still looks too fast, too slow or broken, switch back to 30 and report it. Other caveats:
 
-- The game was only ever tuned and tested at 30 FPS. Gameplay speed, physics, animation and cutscene timing at 60 FPS have only been lightly tested, through the first level. If anything looks too fast, too slow or broken, switch back to 30.
 - Above 60 FPS (120, 144, unlimited) can break scripted moments: in the second level, Solomon's intro takedown in the warehouse sometimes never starts (he stands still and can't be hurt), and on the boat one enemy of the second wave can stay on the support ship. Load the last checkpoint, or play at 60.
 - Heavy scenes don't hold 60. The runtime's imitation of the Xbox 360 graphics hardware is expensive, so even a fast graphics card dips into the 40s in busy areas. Expect an uneven frame rate rather than a steady 60.
 - Higher render resolutions still cost more than in PC games. With the **Graphics path** on Auto or ROV, 2560×1440 reaches the mid-40s in the busy street. 3840×2160 reaches about 22, so it's playable but below 30 there; 2x is the better choice for a steady 30 or more.
@@ -124,7 +131,7 @@ Until the scripted scenes work above 60 FPS, the smooth option is to keep the la
 
 ## Known issues
 
-- The native renderer hasn't been played through yet. If something looks wrong, report it with a crash report (Game files tab).
+- If something looks wrong, report it with a crash report (Game files tab).
 - Above 60 FPS, some scripted moments can stall (see above). Play at 60 if one does; for smoother motion, see [Smoother than 60: driver frame generation](#smoother-than-60-driver-frame-generation).
 - Keyboard and mouse is controller emulation underneath, with a fixed layout: see [Keyboard and mouse controls](docs/keyboard-and-mouse.md). With mouse look (on by default) the camera turns by as much as the mouse moves.
 

@@ -12,6 +12,8 @@ generated/default/
 assets/*
 !assets/keys/
 !assets/ps/
+# Shipped shader refs (tools/shader_refs/make_refs.bat): references into the game files, no game data.
+!assets/pipelines/
 assets/ps/*.dds
 
 # Logs and local junk
@@ -62,3 +64,4 @@ tools/n1/
 /plaza_*.txt
 /texfind.txt
 /n1_stderr.txtset
+/g.txt

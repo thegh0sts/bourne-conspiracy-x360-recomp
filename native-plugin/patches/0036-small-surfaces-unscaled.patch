@@ -1,0 +1,201 @@
+# tbc: small surfaces drawn at scale 1 (29 Nov 2026). UE3's depth of field (and bloom) shrinks the scene into a
+# quarter-size buffer (352 wide, 322x182 used) and blurs it with 9 bilinear taps placed on the edges between guest
+# texels, so each tap averages two of them (shaders 29F6B97E966EA817 / 1EA42EDE6956258A, weights c3-c10). Above
+# render scale 1 that buffer was scaled too, and a tap then averaged 2 of the 2s host texels it should cover (s = 3:
+# 2 of 6): the sideways blur came out striped and the vertical one turned that into a grid of dots around every
+# bright light (resolve dumps of the museum, 3840x2160). Surfaces up to BOTS_GFX_UNSCALED_PITCH guest samples wide
+# (default 400; 0: off) are now created, drawn and resolved at scale 1: Image::scale, Renderer::SurfaceScale, and a
+# ScaleScope that sets scale_ (what Host() uses) for each draw and resolve from its surface. Resolve destinations
+# keep their source's scale (ResolvedTexture's size, textures_resolution_scaled only for scaled ones), and
+# render_scale_ stays the setting for the presenter and the log.
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+index 4b1dffc..d585507 100644
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -280,8 +280,12 @@ bool Renderer::InitDrawing() {
+                 counts(props.sampledImageDepthSampleCounts), props.sampleRateShading ? "yes" : "no",
+                 device_->extensions().ext_EXT_shader_stencil_export ? "yes" : "no");
+   }
+-  scale_ = RenderScale(device_);
++  scale_ = render_scale_ = RenderScale(device_);
+   if (scale_ != 1.0f) REXLOG_INFO("gfx native: render scale {}", scale_);
++  if (const char* v = std::getenv("BOTS_GFX_UNSCALED_PITCH"); v && *v) unscaled_pitch_ = uint32_t(std::atoi(v));
++  if (scale_ != 1.0f && unscaled_pitch_) {
++    REXLOG_INFO("gfx native: surfaces up to {} wide drawn at scale 1 (BOTS_GFX_UNSCALED_PITCH)", unscaled_pitch_);
++  }
+   shaders_ = std::make_unique<ShaderCache>(device_, workers, warmup);
+   shared_memory_bindings_ = 1u << Translator::GetSharedMemoryStorageBufferCountLog2(props.maxStorageBufferRange);
+ 
+@@ -1136,7 +1140,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+           const char* v = std::getenv("BOTS_GFX_SCALED_DEPTH_WEIGHTS");
+           return v && *v == '1';
+         }();
+-        if (resolved->format != VK_FORMAT_R32_SFLOAT || scaled_depth_weights) {
++        if ((resolved->format != VK_FORMAT_R32_SFLOAT || scaled_depth_weights) && resolved->scale != 1.0f) {
+           textures_resolution_scaled |= UINT32_C(1) << binding.fetch_constant;
+         }
+         texture_swizzles[binding.fetch_constant] = swizzle;
+@@ -1256,6 +1260,14 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+     ++stats_.skipped_draws;  // nothing written
+     return;
+   }
++  // tbc (patch 0036): viewport, scissor and depth bias in the targets' scale (one surface pitch for all of them, so
++  // one scale: 1 for small surfaces).
++  Image* const scale_target = attachments.color[0]   ? attachments.color[0]
++                              : attachments.color[1] ? attachments.color[1]
++                              : attachments.color[2] ? attachments.color[2]
++                              : attachments.color[3] ? attachments.color[3]
++                                                     : attachments.depth;
++  ScaleScope draw_scale(*this, scale_target->scale);
+ 
+   profile.Mark(kPhaseIndices);
+   // Indices: the host index buffer holds guest vertex indices, already byte-swapped.
+@@ -1453,7 +1465,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+                           depth_control, false, false, pshader && pshader->writes_depth(), viewport);
+   Translator::SystemConstants sc;
+   std::memset(&sc, 0, sizeof(sc));
+-  if (scale_ != 1.0f) sc.textures_resolution_scaled = textures_resolution_scaled;
++  if (render_scale_ != 1.0f) sc.textures_resolution_scaled = textures_resolution_scaled;
+   uint32_t flags = 0;
+   if (rect && dma) {
+     flags |= Translator::kSysFlag_ComputeOrPrimitiveVertexIndexLoad;
+diff --git a/src/gfx/vk/present.cpp b/src/gfx/vk/present.cpp
+index 258620f..fe6178e 100644
+--- a/src/gfx/vk/present.cpp
++++ b/src/gfx/vk/present.cpp
+@@ -471,7 +471,7 @@ bool Renderer::Present(uint32_t address, VkImage target, VkImageView target_view
+     const char* v = std::getenv("BOTS_GFX_UPSCALE");
+     return v && std::strcmp(v, "bilinear") == 0;
+   }();
+-  const float ratio = scale_ / output_scale();  // front buffer texels per output pixel
++  const float ratio = render_scale_ / output_scale();  // front buffer texels per output pixel
+   // tbc: BOTS_GFX_FXAA=1|2 (strong): FXAA in the present pass; .y carries it (the shader reads the ratio from .x).
+   static const float fxaa = [] {
+     const char* v = std::getenv("BOTS_GFX_FXAA");
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+index f08dd20..7ae231e 100644
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -673,7 +673,7 @@ void Renderer::ProcessInvalidations() {
+     for (auto it = map->begin(); it != map->end();) {
+       const auto& image = *it->second;
+       // Close enough: pages, not texels. Guest texels: the host image is render-scaled.
+-      const uint64_t bytes = uint64_t(double(image.width) * image.height * 4 / (double(scale_) * scale_));
++      const uint64_t bytes = uint64_t(double(image.width) * image.height * 4 / (double(render_scale_) * render_scale_));
+       if (overlaps_any(it->first, uint32_t(std::min<uint64_t>(it->first + bytes, UINT32_MAX)))) {
+         it = map->erase(it);
+         BumpTextureMemo();
+@@ -1479,9 +1479,12 @@ Renderer::Image* Renderer::Surface(const rg::RegisterFile& regs, bool depth, uin
+   const uint32_t rows = std::max(1u, (kEdramTiles - base % kEdramTiles) / pitch_tiles);
+   const uint32_t height = std::min(rows * kTileHeightSamples, kMaxSurfaceHeight);
+   auto image = std::make_unique<Image>();
+-  if (!CreateImage(*image, depth ? kDepthFormat : ColorTargetFormat(format), Host(pitch), Host(height), depth)) {
++  const float scale = SurfaceScale(pitch);  // tbc (patch 0036): 1 for small surfaces
++  if (!CreateImage(*image, depth ? kDepthFormat : ColorTargetFormat(format), HostAt(scale, pitch),
++                   HostAt(scale, height), depth)) {
+     return nullptr;
+   }
++  image->scale = scale;
+   slot = std::move(image);
+   return Own(key, slot.get());
+ }
+@@ -1532,6 +1535,7 @@ Renderer::Image* Renderer::ResolveTexture(uint32_t address, uint32_t format, uin
+     if (!CreateImage(*image, host_format, Host(width), Host(height), false, VK_IMAGE_VIEW_TYPE_2D_ARRAY)) {
+       return nullptr;
+     }
++    image->scale = scale_;  // the resolving surface's (Resolve's ScaleScope)
+     slot = std::move(image);
+   }
+   BumpTextureMemo();
+@@ -1641,6 +1645,11 @@ void Renderer::Resolve(const rg::RegisterFile& regs) {
+     return;
+   }
+   const int32_t guest_x0 = x0, guest_y0 = y0, guest_x1 = x1, guest_y1 = y1;
++  // tbc (patch 0036): the source surface's scale (Surface: by its pitch in samples) for the rect, the destination
++  // texture and the clears below.
++  uint32_t scope_samples_x, scope_samples_y;
++  SampleGrid(regs, scope_samples_x, scope_samples_y);
++  ScaleScope resolve_scale(*this, SurfaceScale(regs.Get<rg::reg::RB_SURFACE_INFO>().surface_pitch * scope_samples_x));
+   x0 = Host(x0), y0 = Host(y0), x1 = Host(x1), y1 = Host(y1);
+ 
+   BeginCommands(kGpuResolve);
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+index 13af3f3..059eea5 100644
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -288,6 +288,9 @@ class Renderer : public Pm4Sink {
+     VkImageView depth_view = VK_NULL_HANDLE, stencil_view = VK_NULL_HANDLE;  // depth surfaces, for sampling
+     std::map<uint32_t, VkImageView> swizzled_views;  // sampled images: by host swizzle | other signedness << 12
+     bool swapped = false;  // resolve destinations: red and blue swapped (RB_COPY_DEST_INFO copy_dest_swap)
++    // tbc (patch 0036): host pixels per guest pixel of this surface or resolve destination: the render scale, or 1
++    // for small surfaces (SurfaceScale).
++    float scale = 1.0f;
+     // Surfaces reach to the end of EDRAM (often 1328+ rows for a 720-row target), and on tiling GPUs every render
+     // pass loads and stores its whole render area. used_*: the extent from the origin that anything has written
+     // (format transfers copy only that). area_*: the same over viewport-bounded draws only, the render area a pass
+@@ -377,7 +380,29 @@ class Renderer : public Pm4Sink {
+   static void SampleGrid(const rex::graphics::RegisterFile& regs, uint32_t& x, uint32_t& y);
+   // Render scale (RenderScale()): a guest coordinate (in samples) -> host pixels. Edges map through the same
+   // rounding everywhere, so rectangles that tile in guest pixels still tile on the host.
++  // tbc (patch 0036): scale_ is the scale of what is being drawn or resolved right now (ScaleScope): render_scale_
++  // for most surfaces, 1 for small ones (SurfaceScale). render_scale_ is the setting.
+   float scale_ = 1.0f;
++  float render_scale_ = 1.0f;
++  // tbc (patch 0036): surfaces up to this pitch (guest samples) are drawn at scale 1 whatever the render scale.
++  // UE3 blurs its quarter-size depth-of-field and bloom images with bilinear taps placed between guest texels; at
++  // render scale s a tap then averages 2 of the 2s host texels it should cover, and the blur came out as stripes
++  // and a grid of dots (s = 3: 2 of 6). These images are blurred anyway, so drawing them at 1x loses nothing.
++  // BOTS_GFX_UNSCALED_PITCH=<n> (default 400: the 352-wide depth-of-field buffers, not the 640-wide half-size
++  // ones); 0 scales every surface (as before).
++  uint32_t unscaled_pitch_ = 400;
++  float SurfaceScale(uint32_t pitch_samples) const {
++    return pitch_samples && pitch_samples <= unscaled_pitch_ ? 1.0f : render_scale_;
++  }
++  static uint32_t HostAt(float scale, uint32_t v) {
++    return scale == 1.0f ? v : uint32_t(float(v) * scale + 0.5f);
++  }
++  struct ScaleScope {  // scale_ = s for a draw or resolve, restored after
++    Renderer& r;
++    float saved;
++    ScaleScope(Renderer& renderer, float s) : r(renderer), saved(renderer.scale_) { r.scale_ = s; }
++    ~ScaleScope() { r.scale_ = saved; }
++  };
+   static constexpr uint32_t kOverlayLines = 5, kOverlayColumns = 32;  // SetOverlay
+   float overlay_fps_ = 0.0f;
+   uint32_t overlay_text_[kOverlayLines * kOverlayColumns / 4] = {};
+@@ -429,10 +454,10 @@ class Renderer : public Pm4Sink {
+                                                     "indices", "constants", "descriptors", "pipeline", "pass",
+                                                     "record"};
+   bool draw_profile() const { return draw_profile_; }
+-  float render_scale() const { return scale_; }
++  float render_scale() const { return render_scale_; }
+   // The guest output image's size relative to the frame buffer: above render scale 1 the presenter gets the
+   // rendered size (as the emulated renderer's resolution scale does); below 1 the present pass upscales to 1.
+-  float output_scale() const { return std::max(scale_, 1.0f); }
++  float output_scale() const { return std::max(render_scale_, 1.0f); }
+   // tbc: the FPS counter / performance overlay the present pass draws in the top-left corner: up to 4 lines of
+   // 32 characters (digits, letters and " .%()/:-"; others show as spaces), the first coloured
+   // by fps. No lines: none.
+diff --git a/src/gfx/vk/texture.cpp b/src/gfx/vk/texture.cpp
+index 0e35e16..08ffb23 100644
+--- a/src/gfx/vk/texture.cpp
++++ b/src/gfx/vk/texture.cpp
+@@ -376,8 +376,8 @@ Renderer::Image* Renderer::ResolvedTexture(const rg::xenos::xe_gpu_texture_fetch
+     image = it->second;
+   }
+   // The fetch's size, not the resolve's pitch, is what normalized coordinates span.
+-  const uint32_t width = std::min(Host(uint32_t(fetch.size_2d.width) + 1), image->width);
+-  const uint32_t height = std::min(Host(uint32_t(fetch.size_2d.height) + 1), image->height);
++  const uint32_t width = std::min(HostAt(image->scale, uint32_t(fetch.size_2d.width) + 1), image->width);
++  const uint32_t height = std::min(HostAt(image->scale, uint32_t(fetch.size_2d.height) + 1), image->height);
+   if (image->raw_depth_from) MaterializeRawDepth(*image);
+   if (width == image->width && height == image->height) return image;
+   return Crop(*image, width, height);
+@@ -388,6 +388,7 @@ Renderer::Image* Renderer::Crop(Image& image, uint32_t width, uint32_t height) {
+   if (!slot) {
+     auto crop = std::make_unique<Image>();
+     if (!CreateImage(*crop, image.format, width, height, false, VK_IMAGE_VIEW_TYPE_2D_ARRAY)) return nullptr;
++    crop->scale = image.scale;
+     slot = std::move(crop);
+   }
+   Image& crop = *slot;

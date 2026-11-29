@@ -760,6 +760,76 @@ TEXT = {
         'Rendu natif uniquement : garde les sols, routes et murs nets vus de biais. Le HUD et le texte gardent le filtrage du jeu.',
         'Solo renderizador nativo: mantiene nítidos suelos, carreteras y paredes en ángulo. El HUD y el texto conservan el filtrado del juego.',
         'Solo renderer nativo: mantiene nitidi pavimenti, strade e muri visti di sbieco. HUD e testo mantengono il filtraggio del gioco.'),
+    'Shader cache': (
+        'Shader-Cache',
+        'Cache des shaders',
+        'Caché de shaders',
+        'Cache degli shader'),
+    "The renderers keep the shaders they build, so they aren't built again. If the picture shows glitches after an update, clearing makes the game build them again as it meets them (some stutter at first).": (
+        'Die Renderer speichern die Shader, die sie erstellen, damit sie nicht erneut erstellt werden. Zeigt das Bild nach einem Update Fehler, lässt Leeren das Spiel sie neu erstellen, sobald es auf sie trifft (anfangs etwas Ruckeln).',
+        "Les moteurs de rendu conservent les shaders qu'ils créent, pour ne pas les recréer. Si l'image présente des défauts après une mise à jour, vider le cache fait que le jeu les recrée au fur et à mesure (quelques saccades au début).",
+        'Los renderizadores guardan los shaders que crean para no crearlos de nuevo. Si la imagen muestra fallos tras una actualización, vaciarla hace que el juego los vuelva a crear según los encuentra (algunos tirones al principio).',
+        "I renderer conservano gli shader che creano, così non vengono ricreati. Se l'immagine mostra difetti dopo un aggiornamento, svuotarla fa sì che il gioco li ricrei man mano che li incontra (qualche scatto all'inizio)."),
+    'Clear shader cache': (
+        'Shader-Cache leeren',
+        'Vider le cache des shaders',
+        'Vaciar la caché de shaders',
+        'Svuota la cache degli shader'),
+    'The shader cache is already empty: the game builds it as it goes.': (
+        'Der Shader-Cache ist bereits leer: Das Spiel erstellt ihn nach und nach.',
+        'Le cache des shaders est déjà vide : le jeu le crée au fur et à mesure.',
+        'La caché de shaders ya está vacía: el juego la crea sobre la marcha.',
+        'La cache degli shader è già vuota: il gioco la crea man mano.'),
+    'Delete the shader cache? The game builds it again as it meets the shaders (some stutter at first).': (
+        'Shader-Cache löschen? Das Spiel erstellt ihn neu, sobald es auf die Shader trifft (anfangs etwas Ruckeln).',
+        "Supprimer le cache des shaders ? Le jeu le recrée au fur et à mesure qu'il rencontre les shaders (quelques saccades au début).",
+        '¿Borrar la caché de shaders? El juego la vuelve a crear según encuentra los shaders (algunos tirones al principio).',
+        "Eliminare la cache degli shader? Il gioco la ricrea man mano che incontra gli shader (qualche scatto all'inizio)."),
+    "Couldn't delete {folder}: {error}\nIs the game still running?": (
+        '{folder} konnte nicht gelöscht werden: {error}\nLäuft das Spiel noch?',
+        'Impossible de supprimer {folder} : {error}\nLe jeu est-il encore lancé ?',
+        'No se pudo borrar {folder}: {error}\n¿Sigue abierto el juego?',
+        'Impossibile eliminare {folder}: {error}\nIl gioco è ancora in esecuzione?'),
+    'Shader cache cleared: the game builds it again as it goes.': (
+        'Shader-Cache geleert: Das Spiel erstellt ihn nach und nach neu.',
+        'Cache des shaders vidé : le jeu le recrée au fur et à mesure.',
+        'Caché de shaders vaciada: el juego la vuelve a crear sobre la marcha.',
+        'Cache degli shader svuotata: il gioco la ricrea man mano.'),
+    "2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go missing.": (
+        '2 zeichnet die Befehle in einem zweiten Thread auf: schneller in vollen Szenen. 3 kopiert zusätzlich Texturen in einem dritten Thread, für weniger Ruckler beim Laden von Bereichen. 4 kopiert außerdem die sich ändernden Daten des Spiels in einem vierten. Auto wählt auf diesem PC {n}. Zurück auf 1, wenn das Bild flackert oder Objekte fehlen.',
+        "2 enregistre le rendu sur un deuxième thread : plus rapide dans les scènes chargées. 3 copie aussi les textures sur un troisième thread, pour moins d'à-coups au chargement des zones. 4 copie en plus les données changeantes du jeu sur un quatrième. Auto choisit {n} sur ce PC. Revenez à 1 si l'image scintille ou si des objets disparaissent.",
+        '2 graba el dibujado en un segundo hilo: más rápido en escenas cargadas. 3 también copia las texturas en un tercer hilo, para menos tirones al cargar zonas. 4 copia además los datos cambiantes del juego en un cuarto. Automático elige {n} en este PC. Vuelve a 1 si la imagen parpadea o faltan objetos.',
+        "2 registra il disegno su un secondo thread: più veloce nelle scene affollate. 3 copia anche le texture su un terzo thread, per meno scatti quando si caricano le zone. 4 copia inoltre i dati che cambiano del gioco su un quarto. Automatico sceglie {n} su questo PC. Torna a 1 se l'immagine sfarfalla o mancano oggetti."),
+    'Black and white stay as they are.': (
+        'Schwarz und Weiß bleiben, wie sie sind.',
+        'Le noir et le blanc restent tels quels.',
+        'El negro y el blanco no cambian.',
+        'Il nero e il bianco restano invariati.'),
+    "Keeps floors, roads and walls sharp at an angle. The HUD and text keep the game's own filtering.": (
+        'Hält Böden, Straßen und Wände auch schräg betrachtet scharf. HUD und Text behalten die Filterung des Spiels.',
+        "Garde les sols, routes et murs nets vus de biais. L'interface et le texte gardent le filtrage du jeu.",
+        'Mantiene nítidos suelos, carreteras y paredes vistos en ángulo. El HUD y el texto conservan el filtrado del juego.',
+        "Mantiene nitidi pavimenti, strade e muri visti di sbieco. L'HUD e il testo mantengono il filtro del gioco."),
+    "The renderer isn't installed next to the game (rexgpu-native is missing). Repair the install from the Game files tab.": (
+        'Der Renderer ist nicht beim Spiel installiert (rexgpu-native fehlt). Repariere die Installation im Tab „Spieldateien“.',
+        "Le moteur de rendu n'est pas installé à côté du jeu (rexgpu-native est absent). Réparez l'installation depuis l'onglet Fichiers du jeu.",
+        'El renderizador no está instalado junto al juego (falta rexgpu-native). Repara la instalación desde la pestaña Archivos del juego.',
+        "Il renderer non è installato accanto al gioco (manca rexgpu-native). Ripara l'installazione dalla scheda File di gioco."),
+    "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows glitches after an update, clearing makes the game build them again as it meets them (some stutter at first).": (
+        'Der Renderer speichert die Shader, die er erstellt, damit sie nicht erneut erstellt werden. Zeigt das Bild nach einem Update Fehler, lässt Leeren das Spiel sie neu erstellen, sobald es auf sie trifft (anfangs etwas Ruckeln).',
+        "Le moteur de rendu conserve les shaders qu'il crée, pour ne pas les recréer. Si l'image présente des défauts après une mise à jour, vider le cache fait que le jeu les recrée au fur et à mesure (quelques saccades au début).",
+        'El renderizador guarda los shaders que crea para no crearlos de nuevo. Si la imagen muestra fallos tras una actualización, vaciarla hace que el juego los vuelva a crear según los encuentra (algunos tirones al principio).',
+        "Il renderer conserva gli shader che crea, così non vengono ricreati. Se l'immagine mostra difetti dopo un aggiornamento, svuotarla fa sì che il gioco li ricrei man mano che li incontra (qualche scatto all'inizio)."),
+    "Your screen's shape. 21:9 (ultrawide) is experimental.": (
+        'Die Form deines Bildschirms. 21:9 (Ultrawide) ist experimentell.',
+        'La forme de votre écran. Le 21:9 (ultralarge) est expérimental.',
+        'La forma de tu pantalla. 21:9 (ultrapanorámico) es experimental.',
+        'La forma del tuo schermo. Il 21:9 (ultrawide) è sperimentale.'),
+    'Depth of field / Bloom': (
+        'Tiefenschärfe / Bloom',
+        'Profondeur de champ / Bloom',
+        'Profundidad de campo / Bloom',
+        'Profondità di campo / Bloom'),
     'Render threads': (
         'Render-Threads',
         'Threads de rendu',

@@ -757,18 +757,18 @@ class Installer:
         self.copy_plugins_and_licences(sdk)
 
     def copy_plugins_and_licences(self, sdk: Path):
-        # Graphics plugins: Skullburglar's native Vulkan renderer (the default) and ReXGlue's
-        # Xenos. The game's build copies them from the SDK; this catches a build that didn't.
-        for name in (("rexgpu-nativerd.dll", "rexgpu-xenosrd.dll") if IS_WINDOWS
-                     else ("librexgpu-nativerd.so", "librexgpu-xenosrd.so")):
-            plugin = self.exe.parent / name
-            if not plugin.exists():
-                for cand in sdk.rglob(name):
-                    shutil.copy2(cand, plugin)
-                    self.log(f"Copied graphics plugin from {cand}")
-                    break
-        if default_plugin(self.exe) != "native":
-            self.log("The native renderer isn't in this SDK; choose Xenos in the launcher.")
+        # The graphics plugin: Skullburglar's native Vulkan renderer, the only one the launcher starts
+        # (ReXGlue's Xenos, the Direct3D 12 renderer, was the fallback until 0.3.6). The game's build
+        # copies it from the SDK; this catches a build that didn't.
+        name = "rexgpu-nativerd.dll" if IS_WINDOWS else "librexgpu-nativerd.so"
+        plugin = self.exe.parent / name
+        if not plugin.exists():
+            for cand in sdk.rglob(name):
+                shutil.copy2(cand, plugin)
+                self.log(f"Copied graphics plugin from {cand}")
+                break
+        if not plugin.exists():
+            self.log("The native renderer isn't in this SDK: the game can't start without it. Reinstall to get it.")
         # Third-party licences (Skullburglar's for the native renderer, among others).
         lic = payload_dir() / "licenses"
         if lic.is_dir():
@@ -1004,9 +1004,8 @@ def start_game(args, cwd, extra_env=None):
 
 
 def default_plugin(exe) -> str:
-    """The native renderer when its plugin is next to tbc.exe, else ReXGlue's Xenos."""
-    folder = Path(exe).parent
-    return "native" if any(folder.glob("rexgpu-native*.dll")) or any(folder.glob("librexgpu-native*.so")) else "xenos"
+    """The graphics plugin the game starts with: always the native renderer (Xenos isn't offered since 0.3.7)."""
+    return "native"
 
 
 def install_info_path() -> Path:

@@ -49,7 +49,7 @@ The first build runs ReXGlue code generation (about 2 minutes) and then compiles
 Double-click `run_tbc.bat`, or:
 
 ```
-out\build\win-amd64-relwithdebinfo\tbc.exe --game_data_root "<path>\tbc-game" --gpu_plugin xenos --log_level debug --log_file tbc_log.txt
+out\build\win-amd64-relwithdebinfo\tbc.exe --game_data_root "<path>\tbc-game" --gpu_plugin native --log_level debug --log_file tbc_log.txt
 ```
 
 ## How the port works
@@ -67,7 +67,7 @@ The original game runs at 30 FPS: it asks Direct3D to wait two screen refreshes 
 
 The launcher also turns off the graphics plugin's imitation of the Xbox 360 vblank wait (`--vsync=false`), which slept on every GPU wait and cost a lot of frame rate, and lets `tbc.exe`'s own frame limiter (`src/frame_pacing.cpp`) hold the chosen rate instead. This approach comes from the Table Tennis PC port. Together with an FPS counter that no longer forces extra repaints, it took the busiest scene from about 48 to the mid-50s FPS at 1x.
 
-**Native renderer (0.2.3, the default).** The launcher's **Renderer** setting picks between Skullburglar's native Vulkan renderer and ReXGlue's Xenos (Direct3D 12). Native draws the game's graphics as ordinary Vulkan rendering instead of imitating the Xbox 360's EDRAM, and in testing it ran smoothly at 720p, 1440p and 4K render resolution on an RTX 4080 Super, where Xenos drops to the 40s at 1440p and about 22 at 4K (figures below). It needs the game's 2x MSAA off, which is now the default (`src/msaa.cpp`). The FPS figures and caveats below were measured with Xenos.
+**Native renderer (0.2.3; the only renderer since 0.3.7).** The game draws with Skullburglar's native Vulkan renderer. Until 0.3.6 the launcher's **Renderer** setting could also pick ReXGlue's Xenos (Direct3D 12); that choice is gone. Native draws the game's graphics as ordinary Vulkan rendering instead of imitating the Xbox 360's EDRAM, and in testing it ran smoothly at 720p, 1440p and 4K render resolution on an RTX 4080 Super, where Xenos drops to the 40s at 1440p and about 22 at 4K (figures below). It needs the game's 2x MSAA off, which is now the default (`src/msaa.cpp`). The FPS figures and the notes on the graphics path below were measured with Xenos, and are kept for the record.
 
 **60 FPS is experimental.** Keep these caveats in mind:
 
@@ -124,15 +124,14 @@ Until the scripted scenes work above 60 FPS, the smooth option is to keep the la
 
 ## Known issues
 
-- With Xenos, 60 FPS and higher render resolutions are limited by graphics performance (see above). ROV makes higher resolutions much faster but hasn't been played through yet; if something looks wrong, set **Graphics path** to RTV.
-- The native renderer is new and hasn't been played through yet. If something looks wrong, switch **Renderer** to Xenos and report it.
+- The native renderer hasn't been played through yet. If something looks wrong, report it with a crash report (Game files tab).
 - Above 60 FPS, some scripted moments can stall (see above). Play at 60 if one does; for smoother motion, see [Smoother than 60: driver frame generation](#smoother-than-60-driver-frame-generation).
 - Keyboard and mouse is controller emulation underneath, with a fixed layout: see [Keyboard and mouse controls](docs/keyboard-and-mouse.md). With mouse look (on by default) the camera turns by as much as the mouse moves.
 
 ## Credits
 
 - [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and the Xenia project, whose work this is built on.
-- [Skullburglar](https://github.com/nlwstein/skullburglar) (BSD 3-Clause): the **native Vulkan renderer**, the default renderer (`native-plugin/` builds it from Skullburglar's pre-1.0 sources); crash reports and the leak scanner are adapted from its code, and its notes on SDK performance pointed at the FPS counter cost. Its licence is in `licenses/skullburglar-LICENSE.txt` and is installed with the game.
+- [Skullburglar](https://github.com/nlwstein/skullburglar) (BSD 3-Clause): the **native Vulkan renderer**, the game's renderer (`native-plugin/` builds it from Skullburglar's pre-1.0 sources); crash reports and the leak scanner are adapted from its code, and its notes on SDK performance pointed at the FPS counter cost. Its licence is in `licenses/skullburglar-LICENSE.txt` and is installed with the game.
 - [Table Tennis PC](https://github.com/davidptrssvea/Table-Tennis-Rockstar-PC) (MIT): the frame pacing approach (guest vsync off, host frame limiter, tearing).
 - [WetRecomp](https://github.com/nikolaygorb/WetRecomp) by nikolaygorb (MIT): the GPU-wait hook, display refresh matching, the stub-sweep debug tool and the XMA audio decoder fixes (SDK patch 0003).
 - Function recovery, installer and tooling developed with help from Claude (Anthropic).

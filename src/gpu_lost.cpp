@@ -55,7 +55,7 @@ constexpr char kMessage[] =
     "This usually comes from a tool hooked into the game's graphics (OBS game capture, recording or performance "
     "overlays) or from a renderer problem at one particular scene.\n\n"
     "Things to try:\n"
-    "  - Launcher, Graphics tab: turn off Second render thread.\n"
+    "  - Launcher, Graphics tab: set Render threads to 1.\n"
     "  - Close OBS (or turn off its game capture) and other overlays.\n"
     "  - Update your graphics driver.\n\n"
     "To report it: launcher, Game files tab, Save crash report.";

@@ -11,7 +11,6 @@ Settings are saved in %LOCALAPPDATA%\\BourneConspiracyPC\\settings.json.
 """
 
 import json
-import math
 import os
 import re
 import shutil
@@ -52,7 +51,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#2a2f38", "#353b46", "#4a505a"
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
 GAME_VERSION = "0.3.5"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
-# (--show_fps_detail; the native renderer's counter only, Xenos shows the frame rate).
+# (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
 # mouse (controllers off: --input_backend none). Saved as the choice, with "kbm" following it.
 INPUT_DEVICES = ["Controller", "Keyboard and mouse"]
@@ -63,21 +62,17 @@ LANGUAGES = {"English": 1, "German": 3, "French": 4, "Spanish": 5, "Italian": 6}
 # The settings screen's tabs, top to bottom.
 TABS = ("Game files", "Display", "Graphics", "Camera", "Controls", "Saves", "Achievements", "Credits")
 
-# Renderer (--gpu_plugin). "native" is Skullburglar's Vulkan renderer (native-plugin/, from
-# github.com/nlwstein/skullburglar, BSD 3-Clause): it translates the game's GPU commands into
+# The renderer (--gpu_plugin native): Skullburglar's Vulkan renderer (native-plugin/, from
+# github.com/nlwstein/skullburglar, BSD 3-Clause). It translates the game's GPU commands into
 # ordinary Vulkan drawing instead of emulating the Xbox 360's EDRAM, so higher render
-# resolutions cost far less. It needs the game's 2x MSAA off (src/msaa.cpp, the default).
-# "xenos" is ReXGlue's own Direct3D 12 renderer, kept as the fallback. The render resolution
-# reaches the native renderer through the BOTS_GFX_RENDER_SCALE environment variable. The
-# upscaling filter (--present_effect) works with both: it's the runtime's presenter, which
-# scales the finished picture to the window for either renderer (FSR / CAS have Vulkan
-# shaders too). The graphics path is a Xenos (Direct3D 12) setting; FXAA works with both.
-RENDERERS = ["Native (Vulkan, recommended)", "Xenos (Direct3D 12)"]
-RENDERER_PLUGIN = {RENDERERS[0]: "native", RENDERERS[1]: "xenos"}
-# Linux: the native renderer only (Xenos is the Direct3D 12 renderer here), and no FidelityFX filters (FSR / CAS
-# are built for Direct3D 12 only), so the Display tab leaves those choices out.
-RENDERER_CHOICES = RENDERERS if IS_WINDOWS else RENDERERS[:1]
-# Output resolutions. The ultrawide ones (experimental, native renderer only) also set the
+# resolutions cost far less. It needs the game's 2x MSAA off (src/msaa.cpp, the default). The
+# render resolution reaches it through the BOTS_GFX_RENDER_SCALE environment variable. The
+# upscaling filter (--present_effect) is the runtime's presenter, which scales the finished
+# picture to the window. Since 0.3.7 it's the only renderer the launcher starts: ReXGlue's own
+# Direct3D 12 renderer (Xenos) was the fallback until then, and is no longer offered.
+GPU_PLUGIN = "native"
+# Linux: no FidelityFX filters (FSR / CAS), so the Display tab leaves the upscaling choice out.
+# Output resolutions. The ultrawide ones (experimental) also set the
 # picture's shape: the game draws a wider 720-line picture (--aspect_ratio, src/ultrawide.cpp)
 # with a wider view, and the render resolutions offered are that shape too (render_scales), so
 # an ultrawide screen never gets a 16:9 picture stretched or boxed into it, nor the reverse.
@@ -128,15 +123,10 @@ def picture_width(resolution):
         return 1280
     w, h = RES_SIZE[resolution]
     return round(720 * w / h / 8) * 8
-# Render resolution: the size the game actually draws at (the runtime's --resolution_scale
-# multiplies the Xbox 360's 1280x720). Shown as resolutions rather than 1x/2x/3x.
-# Scaling was expensive in this runtime: on an RTX 4080 Super, one heavy street scene ran
-# about 48 FPS at 1x, about 20 at 2x and under 10 at 3x, with the GPU near full load. Most of
-# that was EDRAM copies; the ROV graphics path (RENDER_PATHS below) avoids them.
-# 1080p is 1.5x: the native renderer takes any scale from 0.25 to 3 (BOTS_GFX_RENDER_SCALE), but
-# Xenos only whole numbers (--resolution_scale), so there it draws at 2x (1440p).
-SCALES = ["1280×720 (original)", "1920×1080 (Xenos: 1440p)", "2560×1440 (demanding)",
-          "3840×2160 (very demanding)"]
+# Render resolution: the size the game actually draws at (BOTS_GFX_RENDER_SCALE multiplies the
+# Xbox 360's 1280x720; the native renderer takes any scale from 0.25 to 3). Shown as resolutions
+# rather than 1x/1.5x/2x/3x.
+SCALES = ["1280×720 (original)", "1920×1080", "2560×1440 (demanding)", "3840×2160 (very demanding)"]
 SCALE_FACTOR = {SCALES[0]: 1, SCALES[1]: 1.5, SCALES[2]: 2, SCALES[3]: 3}
 
 
@@ -177,23 +167,14 @@ def matching_scale(resolution, label):
     want = scale_factor(label)
     return min(options, key=lambda o: abs(scale_factor(o) - want))
 OLD_SCALE_NAMES = {"1x (original)": SCALES[0], "2x": SCALES[2], "3x": SCALES[3],
-                   "2560×1440": SCALES[2], "3840×2160": SCALES[3]}
+                   "2560×1440": SCALES[2], "3840×2160": SCALES[3],
+                   "1920×1080 (Xenos: 1440p)": SCALES[1]}  # 0.3.6 and earlier
 # Output filter, applied by the runtime to the finished picture (--present_effect). FSR and
 # CAS exist only in an SDK built with AMD FidelityFX (tools/build_sdk.bat); the stock SDK
 # ignores the setting and keeps bilinear. They also treat the game's menus and HUD as part of
 # the picture (the game draws them into the same image), so text gets softer. FSR is still the
 # default: with the native renderer at the original render resolution on a 1440p or 4K screen,
 # bilinear looked very pixelated next to it.
-# How the runtime imitates the Xbox 360's 10 MB of on-chip framebuffer memory (EDRAM),
-# --render_target_path_d3d12. "rtv" (the runtime's default on NVIDIA/AMD) gives each image the
-# game draws its own render target and copies pixels between them whenever the game reuses a
-# piece of EDRAM for another image; Bourne does that ~1,800 times a frame. A PIX capture of the
-# first street (RTX 4080 Super) put those copies at 12 ms of a 22.5 ms frame at 1x and 54 of 68
-# ms at 2x, since each has 4x the pixels. "rov" keeps EDRAM as one buffer and blends in the
-# pixel shaders (rasterizer-ordered views), so there are no copies: 2x went from the mid-teens
-# to the mid-40s FPS. Auto uses rov above the original resolution.
-RENDER_PATHS = ["Auto (ROV above 720p)", "Render targets (RTV)", "Shader EDRAM (ROV)"]
-RENDER_PATH_FLAG = {RENDER_PATHS[1]: "rtv", RENDER_PATHS[2]: "rov"}
 UPSCALE = ["Bilinear (original)", "FSR (sharper 3D, softer text)", "CAS (sharpen only)"]
 UPSCALE_FLAG = {UPSCALE[1]: "fsr", UPSCALE[2]: "cas"}
 AA = ["Off", "FXAA", "FXAA (strong)"]
@@ -203,7 +184,6 @@ AA = ["Off", "FXAA", "FXAA (strong)"]
 # textures keep the game's own filtering. "Game's own" leaves every texture as the game set it.
 TEXTURE_FILTERING = ["Game's own", "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"]
 ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERING[3]: 16}
-AA_FLAG = {"FXAA": "fxaa", "FXAA (strong)": "fxaa_extreme"}
 # Frame rate. tbc.exe's --frame_rate (src/fps_unlock.cpp) sets both the game's present
 # interval and a host frame limiter. The limiter does the pacing because the launcher turns
 # the graphics plugin's guest vsync off (--vsync=false): with it on, the plugin sleeps on
@@ -367,14 +347,12 @@ def kbm_binds(s):
 
 
 DEFAULTS = {
-    "renderer": RENDERERS[0],
     "fullscreen": False,
     "screen_ratio": "16:9",
     "resolution": "Original (720p)",
     "render_scale": SCALES[0],
     "aa": "Off",
     "upscale": UPSCALE[1],
-    "render_path": RENDER_PATHS[0],
     "vsync": True,
     "original_pacing": False,
     "fps_counter": "Off",
@@ -387,8 +365,7 @@ DEFAULTS = {
     "render_threads": "Auto",
     "fps": "30 (original)",
     "motion_blur": True,
-    "depth_of_field": True,
-    "bloom": True,
+    "depth_of_field": True,  # depth of field and bloom: one setting (UE3 draws them in one pass)
     "lens_flares": True,
     "distortion": True,
     "fov": 100,
@@ -438,8 +415,6 @@ def load_settings():
     s.pop("aspect", None)  # the old separate "picture shape" setting: now set by the resolution
     if s.get("resolution") not in RESOLUTIONS + ULTRAWIDE:
         s["resolution"] = DEFAULTS["resolution"]
-    if is_ultrawide(s["resolution"]) and RENDERER_PLUGIN.get(s.get("renderer")) != "native":
-        s["resolution"] = DEFAULTS["resolution"]
     s["render_scale"] = matching_scale(s["resolution"], s["render_scale"])
     s["screen_ratio"] = RATIOS[1] if is_ultrawide(s["resolution"]) else RATIOS[0]  # follows the saved output
     if s.get("fps_counter") not in FPS_COUNTER:  # 0.2.8 and earlier: a Show FPS counter checkbox
@@ -447,9 +422,14 @@ def load_settings():
     s.pop("show_fps", None)
     if s.get("fps") not in FPS:  # labels from older launcher versions
         s["fps"] = DEFAULTS["fps"]
+    s.pop("renderer", None)     # 0.3.6 and earlier: Native or Xenos; the native renderer is the only one now
+    s.pop("render_path", None)  # Xenos's graphics path
+    # 0.3.6 and earlier: Depth of field and Bloom were separate switches; now one (on if both were on).
+    if "bloom" in stored:
+        s["depth_of_field"] = bool(s.get("depth_of_field", True)) and bool(stored["bloom"])
+    s.pop("bloom", None)
     if not IS_WINDOWS:
-        s["renderer"] = RENDERERS[0]  # Linux: native only
-        s["upscale"] = UPSCALE[0]     # no FidelityFX filters
+        s["upscale"] = UPSCALE[0]  # no FidelityFX filters
     if s.pop("vibration", True) is False:  # earlier test builds: an on/off checkbox
         s["vibration_strength"] = 0
     s["vibration_strength"] = min(100, max(0, int(s.get("vibration_strength", 100))))
@@ -785,7 +765,7 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "MotionBlur", "False"))
     if not s["depth_of_field"]:
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "DepthOfField", "False"))
-    if not s["bloom"]:
+    if not s["depth_of_field"]:  # and bloom, drawn in the same pass
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "Bloom", "False"))
     if not s["lens_flares"]:
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "LensFlares", "False"))
@@ -968,6 +948,14 @@ def user_data_dir(info) -> Path:
     return docs / "tbc"
 
 
+def shader_cache_dirs(info):
+    """The shader caches under the runtime's cache root (<user data>\\cache): the native renderer's pipeline cache
+    (native\\<title id>.pipelines.bin), and shaders\\, left by the Xenos renderer of 0.3.6 and earlier. n1\\
+    (the hybrid renderer's asset cache) isn't a shader cache and stays."""
+    root = user_data_dir(info) / "cache"
+    return [root / "native", root / "shaders"]
+
+
 def backup_saves(info) -> Path:
     """Zips the game's user data (saves, achievements, settings), leaving out the shader caches and older
     backups, to <user data>\\backups\\saves-<date>-<time>.zip."""
@@ -1078,7 +1066,7 @@ def window_size(s, screen):
 def game_args(s, screen=None):
     """ReXGlue command-line settings, only when not at default. Valued settings use the
     "--name value" form already used for --gpu_plugin; on/off settings use "--name=value"."""
-    args = ["--gpu_plugin", RENDERER_PLUGIN.get(s.get("renderer"), "native")]
+    args = ["--gpu_plugin", GPU_PLUGIN]
     if is_ultrawide(s["resolution"]):
         w, h = RES_SIZE[s["resolution"]]
         args += ["--aspect_ratio", f"{w / h:.4f}"]
@@ -1099,23 +1087,18 @@ def game_args(s, screen=None):
     if not s["fullscreen"]:
         ww, wh = window_size(s, screen)
         args += ["--window_width", str(ww), "--window_height", str(wh)]
-    # Graphics-plugin settings are always passed, so a value left in tbc.toml (the runtime's
-    # own config file, written by its F4 settings overlay) can't override the launcher.
-    scale = math.ceil(scale_factor(s["render_scale"]) - 1e-6)  # Xenos: whole numbers only
-    args += ["--resolution_scale", str(scale)]
-    path = RENDER_PATH_FLAG.get(s.get("render_path"), "rov" if scale > 1 else None)
-    if path and IS_WINDOWS:
-        args += ["--render_target_path_d3d12", path]
-    args += ["--swap_post_effect", AA_FLAG.get(s["aa"], "none")]
     if s.get("upscale") in UPSCALE_FLAG and IS_WINDOWS:
         args += ["--present_effect", UPSCALE_FLAG[s["upscale"]]]
     # Guest vsync (the plugin's imitation of the Xbox 360 vblank): off, with tbc.exe's own
     # frame limiter holding the frame rate, unless "original frame pacing" is ticked.
     args.append("--vsync=true" if s.get("original_pacing") else "--vsync=false")
-    # Display VSync: unticked lets presents tear instead of waiting for the display, which
-    # also stops a present from stalling the graphics queue the emulation uses.
-    if IS_WINDOWS:
-        args.append("--d3d12_allow_variable_refresh_rate_and_tearing=" + ("false" if s["vsync"] else "true"))
+    # Display VSync: the Vulkan presenter picks the first present mode allowed of immediate (tears), mailbox (no
+    # tearing, drops frames) and FIFO (waits for the display). VSync on allows neither of the first two, so it waits
+    # for the display; off allows both, so presents don't stall the graphics queue the emulation uses. Always passed:
+    # the runtime's defaults allow both. (Until 0.3.6 this was Xenos's --d3d12_allow_variable_refresh_rate_and_tearing,
+    # which the native renderer ignores, so VSync had no effect with it.)
+    tearing = "false" if s["vsync"] else "true"
+    args += [f"--vulkan_allow_present_mode_immediate={tearing}", f"--vulkan_allow_present_mode_mailbox={tearing}"]
     rate, _ = FPS_MODE[s["fps"]]
     args.append(f"--frame_rate={rate}")
     counter = s.get("fps_counter", "Off")
@@ -1177,25 +1160,24 @@ def game_env(s):
     """Environment settings for the game: the native renderer takes its render resolution
     from BOTS_GFX_RENDER_SCALE (it ignores --resolution_scale)."""
     env = {}
-    if RENDERER_PLUGIN.get(s.get("renderer"), "native") == "native":
-        # A hair over the exact scale, so 1600 / 720 gives 1600 lines rather than 1599.
-        k = scale_factor(s["render_scale"])
-        env["BOTS_GFX_RENDER_SCALE"] = f"{k:g}" if k in (1, 1.5, 2, 3) else f"{k + 1e-6:.6f}"
-        # FXAA in the native renderer's last pass (native-plugin/patches/0010); Xenos takes --swap_post_effect.
-        fxaa = {"FXAA": "1", "FXAA (strong)": "2"}.get(s.get("aa"))
-        if fxaa:
-            env["BOTS_GFX_FXAA"] = fxaa
-        aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
-        if aniso:
-            env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
-        # Render threads (RENDER_THREADS; native-plugin/patches 0022, 0025 and 0027, from the 007 port): 2 hands the
-        # Vulkan recording to a worker thread, 3 also splits big texture copies with a second worker, 4 also does big
-        # guest-memory upload copies on a third. Always set, 1 or 0, so a value left in the environment can't override
-        # the launcher.
-        threads = render_thread_count(s.get("render_threads"))
-        env["BOTS_GFX_RECORD_THREAD"] = "1" if threads >= 2 else "0"
-        env["BOTS_GFX_WORKER"] = "1" if threads >= 3 else "0"
-        env["BOTS_GFX_UPLOAD_WORKER"] = "1" if threads >= 4 else "0"
+    # A hair over the exact scale, so 1600 / 720 gives 1600 lines rather than 1599.
+    k = scale_factor(s["render_scale"])
+    env["BOTS_GFX_RENDER_SCALE"] = f"{k:g}" if k in (1, 1.5, 2, 3) else f"{k + 1e-6:.6f}"
+    # FXAA in the native renderer's last pass (native-plugin/patches/0010).
+    fxaa = {"FXAA": "1", "FXAA (strong)": "2"}.get(s.get("aa"))
+    if fxaa:
+        env["BOTS_GFX_FXAA"] = fxaa
+    aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
+    if aniso:
+        env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
+    # Render threads (RENDER_THREADS; native-plugin/patches 0022, 0025 and 0027, from the 007 port): 2 hands the
+    # Vulkan recording to a worker thread, 3 also splits big texture copies with a second worker, 4 also does big
+    # guest-memory upload copies on a third. Always set, 1 or 0, so a value left in the environment can't override
+    # the launcher.
+    threads = render_thread_count(s.get("render_threads"))
+    env["BOTS_GFX_RECORD_THREAD"] = "1" if threads >= 2 else "0"
+    env["BOTS_GFX_WORKER"] = "1" if threads >= 3 else "0"
+    env["BOTS_GFX_UPLOAD_WORKER"] = "1" if threads >= 4 else "0"
     return env
 
 
@@ -1461,9 +1443,8 @@ def render_label(value):
 # Button texts for the settings shown as button groups: shorter than the saved values (which stay as they were,
 # so existing settings keep working). Translated with tr_label.
 CHOICE_LABELS = {
-    "renderer": {RENDERERS[0]: "Native", RENDERERS[1]: "Xenos"},
+    "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT"},
     "render_threads": {RENDER_THREADS[1]: "1"},
-    "render_path": {RENDER_PATHS[0]: "Auto", RENDER_PATHS[1]: "RTV", RENDER_PATHS[2]: "ROV"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "FXAA strong"},
     "fps": {FPS[0]: "30", FPS[1]: "60", FPS[2]: "120", FPS[3]: "144", FPS[4]: "∞"},
@@ -1574,66 +1555,64 @@ class SettingsView(tk.Frame):
                                     (tr("Save crash report"), self.crash_report),
                                     (tr("Check for updates"), lambda: self.check_updates(manual=True))])
         self._subheading(box, 4, "Game")
-        self._combo(box, 5, "language", "Game language", list(LANGUAGES))
+        self._choice(box, 5, "language", "Game language", list(LANGUAGES))
         note(box, 6, "The game's voices, subtitles and text, all in this language (each language has only its own "
                      "voices and subtitles). The achievement names follow it too.")
+        setting_name(box, 7, "Shader cache")
+        note(box, 8, "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows "
+                     "glitches after an update, clearing makes the game build them again as it meets them (some "
+                     "stutter at first).")
+        self._button_stack(box, 7, [(tr("Clear shader cache"), self.clear_shader_cache)])
 
         box = self._page("Display")
-        self._choice(box, 0, "renderer", "Renderer", RENDERER_CHOICES)
-        note(box, 1, "Native (Vulkan) is recommended. Xenos (Direct3D 12) is the fallback if the native renderer has "
-                     "trouble on your PC.")
-        self._toggle(box, 2, "fullscreen", "Fullscreen")
-        self._choice(box, 3, "screen_ratio", "Screen ratio", RATIOS)
-        note(box, 4, "Your screen's shape. 21:9 (ultrawide) is experimental and needs the native renderer.")
-        self._choice(box, 5, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
+        self._toggle(box, 0, "fullscreen", "Fullscreen")
+        self._choice(box, 1, "screen_ratio", "Screen ratio", RATIOS)
+        note(box, 2, "Your screen's shape. 21:9 (ultrawide) is experimental.")
+        self._choice(box, 3, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
                      per_row=4, texts=resolution_label)
-        note(box, 6, "The size of the picture on your screen.")
-        self._choice(box, 7, "render_scale", "Render resolution (sharper, slower)", render_scales(self.s["resolution"]),
+        note(box, 4, "The size of the picture on your screen.")
+        self._choice(box, 5, "render_scale", "Render resolution (sharper, slower)", render_scales(self.s["resolution"]),
                      per_row=4, texts=render_label)
-        note(box, 8, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper and "
+        note(box, 6, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper and "
                      "slower.")
-        self.vars["renderer"].trace_add("write", lambda *_: self._display_changed())
         self.vars["resolution"].trace_add("write", lambda *_: self._display_changed())
         self.vars["screen_ratio"].trace_add("write", lambda *_: self._display_changed())
         # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
         # language "Same as game", the whole launcher follows it too.
         self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
-        self._choice(box, 9, "render_path", "Graphics path", RENDER_PATHS)
-        note(box, 10, "Xenos only: how it imitates the Xbox 360's framebuffer memory. Auto uses ROV above 720p.")
-        self._choice(box, 11, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
-        note(box, 12, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
+        self._choice(box, 7, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
+        note(box, 8, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
                       "sharpens.")
-        self._choice(box, 13, "aa", "Anti-aliasing", AA)
-        self._display_changed()  # hide the Xenos-only settings for the native renderer
-        self._choice(box, 14, "fps", "Frame rate", FPS)
+        self._choice(box, 9, "aa", "Anti-aliasing", AA)
+        self._display_changed()  # Linux: no upscaling choice
+        self._choice(box, 10, "fps", "Frame rate", FPS)
         # Above 60, scripted scenes can stall (README, Known issues); the driver's frame generation
         # on top of 60 is the smooth option until that's fixed.
-        note(box, 15, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
+        note(box, 11, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
                       "motion, keep 60 and turn on your graphics driver's frame generation (NVIDIA Smooth Motion, AMD "
                       "Fluid Motion Frames).")
-        self._choice(box, 16, "fps_counter", "FPS counter", FPS_COUNTER)
-        self._toggle(box, 17, "vsync", "VSync")
-        note(box, 18, "Off may tear, but can be faster.")
-        self._toggle(box, 19, "original_pacing", "Original Xbox 360 frame pacing")
-        note(box, 20, "Paces frames as the console did: slower.")
-        self._toggle(box, 21, "achievement_popups", "Achievement pop-ups")
+        self._choice(box, 12, "fps_counter", "FPS counter", FPS_COUNTER)
+        self._toggle(box, 13, "vsync", "VSync")
+        note(box, 14, "Off may tear, but can be faster.")
+        self._toggle(box, 15, "original_pacing", "Original Xbox 360 frame pacing")
+        note(box, 16, "Paces frames as the console did: slower.")
+        self._toggle(box, 17, "achievement_popups", "Achievement pop-ups")
 
         box = self._page("Graphics")
-        for row, (key, text) in enumerate((("motion_blur", "Motion blur"), ("depth_of_field", "Depth of field"),
-                                           ("bloom", "Bloom"), ("lens_flares", "Lens flares"),
-                                           ("distortion", "Heat haze / distortion"))):
+        for row, (key, text) in enumerate((("motion_blur", "Motion blur"),
+                                           ("depth_of_field", "Depth of field / Bloom"),
+                                           ("lens_flares", "Lens flares"), ("distortion", "Heat haze / distortion"))):
             self._toggle(box, row, key, text)
         self._slider(box, 5, "brightness", "Brightness (%)", 50, 200, 5)
-        note(box, 6, "Native renderer only (Xenos ignores it). Black and white stay as they are.")
+        note(box, 6, "Black and white stay as they are.")
         self._choice(box, 7, "texture_filtering", "Texture filtering", TEXTURE_FILTERING)
-        note(box, 8, "Native renderer only: keeps floors, roads and walls sharp at an angle. The HUD and text keep "
-                     "the game's own filtering.")
+        note(box, 8, "Keeps floors, roads and walls sharp at an angle. The HUD and text keep the game's own "
+                     "filtering.")
         self._choice(box, 9, "render_threads", "Render threads", RENDER_THREADS)
-        note(box, 10, tr("Native renderer only. 2 records the drawing on a second thread: faster in busy scenes. 3 also "
-                         "copies textures on a third thread, for fewer hitches when areas load. 4 also copies the "
-                         "game's changing data on a fourth. Auto picks {n} on this PC. Go back to 1 if the picture "
-                         "flickers or objects go missing.", n=auto_render_threads()))
-        self._display_changed()  # hidden with Xenos
+        note(box, 10, tr("2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on "
+                         "a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on "
+                         "a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go "
+                         "missing.", n=auto_render_threads()))
 
         box = self._page("Camera")
         self._slider(box, 0, "fov", "Field of view (%)", 80, 140, 5)
@@ -1964,43 +1943,16 @@ class SettingsView(tk.Frame):
             self.refresh_achievements()
 
     def _resolutions(self):
-        """Output resolutions: the chosen screen ratio's (21:9 only with the native renderer)."""
+        """Output resolutions: the chosen screen ratio's."""
         return ratio_resolutions(self.vars["screen_ratio"].get())
 
     def _display_changed(self):
-        """Keep the output and render resolutions consistent with the renderer and each other."""
+        """Keep the output and render resolutions consistent with the screen ratio and each other."""
         if "render_scale" not in self.combos:
             return  # still building the screen
-        # The graphics path is a Xenos setting: only shown with Xenos (grid_remove keeps its place in the grid,
-        # so it comes back where it was; its empty row takes no space meanwhile). Anti-aliasing works with both.
-        xenos = RENDERER_PLUGIN.get(self.vars["renderer"].get()) == "xenos"
-        for key in ("render_path",):
-            if key in self.combos:
-                for widget in (self.combos[key], self.combo_labels[key]):
-                    if xenos:
-                        widget.grid()
-                    else:
-                        widget.grid_remove()
         if not IS_WINDOWS and "upscale" in self.combos:  # Linux: no FidelityFX filters to choose from
             for widget in (self.combos["upscale"], self.combo_labels["upscale"]):
                 widget.grid_remove()
-        # Screen ratio: 21:9 (ultrawide) needs the native renderer, so with Xenos the choice is hidden and 16:9.
-        native = RENDERER_PLUGIN.get(self.vars["renderer"].get()) == "native"
-        for widget in (self.combos["screen_ratio"], self.combo_labels["screen_ratio"]):
-            if native:
-                widget.grid()
-            else:
-                widget.grid_remove()
-        # Render threads (Graphics tab) are the native renderer's: hidden with Xenos too (built after this tab).
-        if "render_threads" in self.combos:
-            for widget in (self.combos["render_threads"], self.combo_labels["render_threads"]):
-                if native:
-                    widget.grid()
-                else:
-                    widget.grid_remove()
-        if not native and self.vars["screen_ratio"].get() != RATIOS[0]:
-            self.vars["screen_ratio"].set(RATIOS[0])  # re-enters
-            return
         resolutions = self._resolutions()
         self._set_combo_values("resolution", resolutions)
         if self.vars["resolution"].get() not in resolutions:
@@ -2203,6 +2155,25 @@ class SettingsView(tk.Frame):
         except OSError as e:
             messagebox.showerror(tr("Open logs"), tr("Couldn't open {folder}: {error}", folder=folder, error=e))
 
+    def clear_shader_cache(self):
+        """Deletes the shader caches (shader_cache_dirs): the game builds them again as it goes."""
+        title = tr("Shader cache")
+        folders = [f for f in shader_cache_dirs(self.info) if f.is_dir()]
+        if not folders:
+            self.status.set(tr("The shader cache is already empty: the game builds it as it goes."))
+            return
+        if not messagebox.askyesno(title, tr("Delete the shader cache? The game builds it again as it meets the "
+                                             "shaders (some stutter at first).")):
+            return
+        for folder in folders:
+            try:
+                shutil.rmtree(folder)
+            except OSError as e:
+                messagebox.showerror(title, tr("Couldn't delete {folder}: {error}\nIs the game still running?",
+                                               folder=folder, error=e))
+                return
+        self.status.set(tr("Shader cache cleared: the game builds it again as it goes."))
+
     def open_saves(self):
         folder = user_data_dir(self.info)
         try:
@@ -2397,11 +2368,10 @@ class SettingsView(tk.Frame):
         args = [str(exe), "--game_data_root", str(game)] + game_args(s, (self.winfo_screenwidth(), self.winfo_screenheight())) + ["--log_file", str(log)]
         args += user_data_args(self.info, exe)
         try:
-            if RENDERER_PLUGIN.get(s.get("renderer")) == "native" and not (
-                    any(exe.parent.glob("rexgpu-native*.dll")) or any(exe.parent.glob("librexgpu-native*.so"))):
-                messagebox.showwarning(tr("Play"), tr("The native renderer isn't installed (this build's SDK wasn't "
-                                                      "made with it). Starting with Xenos instead."))
-                args[args.index("native")] = "xenos"
+            if not (any(exe.parent.glob("rexgpu-native*.dll")) or any(exe.parent.glob("librexgpu-native*.so"))):
+                messagebox.showerror(tr("Play"), tr("The renderer isn't installed next to the game (rexgpu-native is "
+                                                    "missing). Repair the install from the Game files tab."))
+                return
             start_game(args, exe.parent, game_env(s))
         except OSError as e:
             messagebox.showerror(tr("Play"), tr("Couldn't start the game: {error}", error=e))

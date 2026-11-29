@@ -1345,6 +1345,58 @@ def dropdown(parent, bg, labels, current, choose, width=None):
     return holder
 
 
+class SlimScrollbar(tk.Canvas):
+    """A vertical scroll bar in the launcher's style, as in 007's launcher: a thin grey thumb on the panel's colour,
+    lighter under the mouse, the accent colour while dragged; no arrows. Drop-in for ttk.Scrollbar: command=widget.yview,
+    and the widget's yscrollcommand=bar.set. A click on the track pages up or down."""
+
+    WIDTH = 12
+
+    def __init__(self, parent, command, bg):
+        super().__init__(parent, width=self.WIDTH, bg=bg, highlightthickness=0, bd=0)
+        self.command, self.first, self.last = command, 0.0, 1.0
+        self.hover, self.dragging = False, None
+        self.thumb = self.create_rectangle(0, 0, 0, 0, width=0)
+        self.bind("<Configure>", lambda e: self.draw())
+        self.bind("<Enter>", lambda e: self._hover(True))
+        self.bind("<Leave>", lambda e: self._hover(False))
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
+
+    def set(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self.draw()
+
+    def draw(self):
+        height = max(1, self.winfo_height())
+        top = int(self.first * height)
+        bottom = max(top + 24, int(self.last * height)) if self.last - self.first < 1 else height
+        colour = ACCENT if self.dragging is not None else "#6a717c" if self.hover else BORDER
+        self.coords(self.thumb, 3, top + 2, self.WIDTH - 3, min(height, bottom) - 2)
+        self.itemconfigure(self.thumb, fill=colour)
+
+    def _hover(self, on):
+        self.hover = on
+        self.draw()
+
+    def _press(self, event):
+        y = event.y / max(1, self.winfo_height())
+        if self.first <= y <= self.last:
+            self.dragging = y - self.first
+        else:
+            self.command("scroll", -1 if y < self.first else 1, "pages")
+        self.draw()
+
+    def _drag(self, event):
+        if self.dragging is not None:
+            self.command("moveto", event.y / max(1, self.winfo_height()) - self.dragging)
+
+    def _release(self, _):
+        self.dragging = None
+        self.draw()
+
+
 def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
     """A toggle button group: joined buttons, one per label, the current one lit, sharing the control column
     equally; more than per_row wrap to another row. current() gives the lit button's index, choose(i) picks one;
@@ -1709,7 +1761,7 @@ class SettingsView(tk.Frame):
                                  ("folder", "Folder", 160)):
             self.saves_tree.heading(col, text=tr(text, "column"), anchor="w")
             self.saves_tree.column(col, width=width, anchor="w", stretch=col == "name")
-        bar = ttk.Scrollbar(tree_box, orient="vertical", command=self.saves_tree.yview)
+        bar = SlimScrollbar(tree_box, self.saves_tree.yview, PANEL)
         self.saves_tree.configure(yscrollcommand=bar.set)
         self.saves_tree.pack(side="left", fill="both", expand=True)
         bar.pack(side="right", fill="y")
@@ -1774,7 +1826,7 @@ class SettingsView(tk.Frame):
         page = tk.Frame(self.pages_frame, bg=PANEL)
         page.place(relx=0, rely=0, relwidth=1, relheight=1)
         canvas = tk.Canvas(page, bg=PANEL, highlightthickness=0, bd=0)
-        bar = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
+        bar = SlimScrollbar(page, canvas.yview, PANEL)
         inner = tk.Frame(canvas, bg=PANEL, padx=22, pady=18)
         window = canvas.create_window((0, 0), window=inner, anchor="nw")
         canvas.configure(yscrollcommand=bar.set)
@@ -2268,7 +2320,7 @@ class SettingsView(tk.Frame):
         outer = tk.Frame(box, bg=PANEL)
         outer.pack(fill="both", expand=True)
         canvas = tk.Canvas(outer, bg=PANEL, highlightthickness=0)
-        bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        bar = SlimScrollbar(outer, canvas.yview, PANEL)
         rows = tk.Frame(canvas, bg=PANEL)
         rows.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         window = canvas.create_window((0, 0), window=rows, anchor="nw")

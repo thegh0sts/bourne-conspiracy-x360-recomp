@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Launcher and installer
+- **Linux launcher built on GitHub** (`.github/workflows/linux.yml`, like `launcher.yml` for Windows): a version tag, or Actions > Linux launcher > Run workflow, builds `BourneConspiracy-linux-x86_64` in the Linux build image and, for a tag, attaches it to the tag's draft release. The build image and the Linux SDK bundle are reused from ghcr.io and the "sdk" release, and built and uploaded there when missing (docs/linux.md).
+- **Slim scroll bars, as in 007's launcher**: a thin grey thumb with no arrows, lighter under the mouse and red while dragged; a click on the track pages. On the settings tabs, Saves and Achievements.
 - **The desktop shortcut and crash reports go to the desktop Windows shows.** With OneDrive's folder backup on (the default on many Windows 11 PCs) the desktop is `OneDrive\Desktop`, but the installer wrote the shortcut, and the launcher its crash reports, to `%USERPROFILE%\Desktop`, where players couldn't see them; the installer also reported the shortcut as created without checking. Now the real desktop folder is asked from Windows, the shortcut is checked after it's written, and the log names its path.
 - **The launcher repairs its shortcut and its copy beside the game on start.** A missing desktop shortcut, or one starting a program that's gone, is created again. And a launcher-only update (Download and update) now sticks: the new launcher copies itself over the copy beside the game that the shortcut starts (before, the shortcut kept starting the old launcher until a reinstall). An older launcher never replaces a newer one.
 

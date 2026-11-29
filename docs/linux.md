@@ -18,6 +18,14 @@ built for Direct3D 12), no separate FPS window (the native renderer draws its ow
 desktop shortcut (`bourne-conspiracy.desktop`) start the launcher; `Play.sh` in the install folder starts the
 game directly.
 
+## Building it on GitHub
+
+`.github/workflows/linux.yml` does steps 3 to 5 below on GitHub's Linux machines: Actions > Linux launcher > Run
+workflow (the file is a download on the run's page), or push a version tag (it's attached to the tag's draft release,
+which `launcher.yml` makes). It pulls the build image from ghcr.io, or builds and pushes it if it isn't there; after
+that first push, make the `tbc-build` package public. It takes the Linux SDK bundle from the "sdk" release, or builds
+it (under an hour) and uploads it there. Step 6, a test install, stays manual.
+
 ## Building it (WSL2 on the Windows PC)
 
 1. **WSL2 and Docker**, once. In PowerShell: `wsl --install -d Ubuntu`, restart, open Ubuntu. Then:

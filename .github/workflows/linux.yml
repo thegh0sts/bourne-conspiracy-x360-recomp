@@ -1,0 +1,117 @@
+# Builds the Linux launcher / installer, BourneConspiracy-linux-x86_64, on GitHub's Linux machines: the Linux
+# counterpart of launcher.yml, automating docs/linux.md's steps 3 to 5.
+#
+# - Pushing a version tag (v0.3.7, ...) builds it and attaches it to that tag's DRAFT release, which
+#   launcher.yml makes. The launcher's update check picks the file for its
+#   own platform by name, so one release serves both.
+# - Actions > Linux launcher > Run workflow builds it from any branch and keeps it as a download on the run's
+#   page (no release).
+#
+# What it needs, and makes when it's missing:
+# - The build image (tools/linux/Dockerfile, LINUX_BUILD_IMAGE in installer/tbc_installer.py): pulled from
+#   ghcr.io; if it isn't there yet it's built from the Dockerfile and pushed. Players' installers pull the same
+#   image, so after its first push make the tbc-build package public (Packages > tbc-build > Package settings).
+# - The Linux SDK bundle (build_installer.bat's SDK_BUNDLE with linux-amd64): taken from the "sdk" release; if
+#   it isn't there it's built (tools/linux/build_sdk_in_container.sh, the SDK plus the native renderer with our
+#   patches: the slow part, under an hour) and uploaded there, so later runs reuse it. Bump SDK_BUNDLE whenever
+#   the SDK or renderer patches change, as for Windows.
+#
+# Nothing from the game is used or made here: the installer builds the game on the player's PC from their disc.
+name: Linux launcher
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the launcher's version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(sed -n 's/^VERSION = "\(.*\)"\r*$/\1/p' installer/tbc_launcher.py)
+          if [ "$tag" != "$version" ]; then
+            echo "::error::The tag is v$tag but installer/tbc_launcher.py says VERSION = \"$version\"."
+            exit 1
+          fi
+
+      - name: Names
+        run: |
+          image=$(sed -n 's/^LINUX_BUILD_IMAGE = os.environ.get("TBC_BUILD_IMAGE", "\(.*\)")\r*$/\1/p' installer/tbc_installer.py)
+          bundle=$(sed -n 's/^set "SDK_BUNDLE=\(.*\)"\r*$/\1/p' installer/build_installer.bat | sed 's/win-amd64/linux-amd64/')
+          [ -n "$image" ] && [ -n "$bundle" ] || { echo "::error::Couldn't read LINUX_BUILD_IMAGE or SDK_BUNDLE."; exit 1; }
+          echo "Build image $image, SDK bundle $bundle"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+
+      - name: Get the build image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker pull "$IMAGE"; then exit 0; fi
+          echo "$IMAGE isn't on ghcr.io yet (or can't be read): building it from tools/linux/Dockerfile."
+          docker build -t "$IMAGE" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" tools/linux
+          docker push "$IMAGE" || echo "::warning::Couldn't push $IMAGE. Players' installers need it: run tools/linux/publish_image.sh."
+
+      - name: Get the Linux SDK bundle
+        id: bundle
+        run: |
+          mkdir -p installer/payload-linux
+          if gh release download sdk --repo "$GITHUB_REPOSITORY" --pattern "$BUNDLE" --dir installer/payload-linux; then
+            echo "Using $BUNDLE from the sdk release."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$BUNDLE isn't on the sdk release: building it."
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Free disk space for the SDK build
+        if: steps.bundle.outputs.built == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Build the Linux SDK bundle
+        if: steps.bundle.outputs.built == 'true'
+        run: |
+          work="$RUNNER_TEMP/rexglue-src-linux"
+          mkdir -p "$work"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:$PWD" -v "$work:$work" -w "$PWD" "$IMAGE" \
+            sh "$PWD/tools/linux/build_sdk_in_container.sh" "$PWD" "$work"
+          test -f "installer/payload-linux/$BUNDLE"
+
+      - name: Upload the SDK bundle to the sdk release
+        if: steps.bundle.outputs.built == 'true'
+        run: gh release upload sdk "installer/payload-linux/$BUNDLE" --repo "$GITHUB_REPOSITORY"
+
+      - name: Build BourneConspiracy-linux-x86_64
+        run: sh installer/build_installer.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BourneConspiracy-linux-x86_64
+          path: installer/dist/BourneConspiracy-linux-x86_64
+
+      - name: Attach to the draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          # launcher.yml makes the draft release (the Windows build is quicker); wait for it rather than make a second.
+          tag="$GITHUB_REF_NAME"
+          for i in $(seq 1 60); do
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
+            [ "$i" = 60 ] && { echo "::error::No release for $tag after 30 minutes: did the Windows launcher build fail?"; exit 1; }
+            echo "Waiting for launcher.yml to make the $tag release ..."; sleep 30
+          done
+          gh release upload "$tag" installer/dist/BourneConspiracy-linux-x86_64 --repo "$GITHUB_REPOSITORY" --clobber

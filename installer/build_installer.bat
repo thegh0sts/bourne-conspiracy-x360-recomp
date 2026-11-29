@@ -35,6 +35,9 @@ if exist ..\assets\keys\qte\*.png copy /y ..\assets\keys\qte\*.png payload\proje
 rem PlayStation button images (copied beside tbc.exe as ps\).
 mkdir payload\project\assets\ps
 if exist ..\assets\ps\*.png copy /y ..\assets\ps\*.png payload\project\assets\ps\ >nul
+rem Shader refs (copied beside tbc.exe as pipelines\; ..\tools\shader_refs\make_refs.bat makes them).
+mkdir payload\project\assets\pipelines
+if exist ..\assets\pipelines\*.refs copy /y ..\assets\pipelines\*.refs payload\project\assets\pipelines\ >nul
 copy /y ..\tools\tbc_config.py tbc_config.py >nul || goto :missing
 mkdir payload\licenses
 copy /y ..\licenses\*.txt payload\licenses\ >nul || goto :missing

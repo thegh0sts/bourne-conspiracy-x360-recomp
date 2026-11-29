@@ -26,6 +26,9 @@ ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=Tr
 HOOKS = os.path.join(ROOT, ".githooks")
 SELF_EXEMPT = {".githooks/blocklist.txt", ".githooks/blocklist.local"}
 MAX_BYTES = 1 << 20
+# Files that ship on purpose and may be bigger: the shader refs (tools/shader_refs/make_refs.bat; pipeline records
+# and disc references, no shader microcode beyond a few patched dwords).
+LARGE_OK = {"assets/pipelines/": (".refs", 16 << 20)}
 # Game data, decrypted or derived binaries, and build outputs.
 GAME_EXT = (".xex", ".xexp", ".xxx", ".upk", ".tfc", ".bik", ".bik_", ".iso", ".xsh", ".xpso", ".bin", ".xma",
             ".xpr", ".xmv", ".ini.bak", ".dmp", ".pdb", ".exe", ".dll", ".lib", ".obj", ".zip")
@@ -92,8 +95,9 @@ def check_file(path, size, where, out):
         out.append(f"{where}{path}: game data or build output file type")
     if low.startswith(BLOCKED_PATHS) or low.rsplit("/", 1)[-1] in BLOCKED_NAMES:
         out.append(f"{where}{path}: game-derived or local file")
-    if size > MAX_BYTES:
-        out.append(f"{where}{path}: {size} bytes (limit {MAX_BYTES})")
+    limit = next((n for d, (ext, n) in LARGE_OK.items() if low.startswith(d) and low.endswith(ext)), MAX_BYTES)
+    if size > limit:
+        out.append(f"{where}{path}: {size} bytes (limit {limit})")
 
 
 def cmd_staged(out):

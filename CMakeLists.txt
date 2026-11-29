@@ -111,3 +111,9 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/assets/ps")
     add_custom_command(TARGET tbc POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/ps" "$<TARGET_FILE_DIR:tbc>/ps")
 endif()
+# Shipped shader refs (assets/pipelines/565507D4.refs, tools/shader_refs/make_refs.bat) go beside it as pipelines/:
+# the native renderer rebuilds those shaders and pipelines from the player's own disc files at the first start.
+if(EXISTS "${CMAKE_SOURCE_DIR}/assets/pipelines")
+    add_custom_command(TARGET tbc POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/pipelines" "$<TARGET_FILE_DIR:tbc>/pipelines")
+endif()

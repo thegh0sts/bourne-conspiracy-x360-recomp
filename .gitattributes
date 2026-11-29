@@ -6,3 +6,5 @@ tools/sdk-patches/*.patch -text
 native-plugin/patches/*.patch -text
 # The Linux build image: Docker reads it as it is (no CRLF).
 tools/linux/Dockerfile text eol=lf
+# Shipped shader refs (tools/shader_refs/make_refs.bat): binary.
+*.refs binary

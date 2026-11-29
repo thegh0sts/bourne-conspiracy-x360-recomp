@@ -20,6 +20,7 @@ cd "$HERE"
 echo "Collecting project files into payload/project ..."
 rm -rf payload build dist
 mkdir -p payload/project/src payload/project/generated payload/project/assets/keys/qte payload/project/assets/ps \
+  payload/project/assets/pipelines \
   payload/licenses payload/sdk
 for f in tbc_manifest.toml default_functions.toml default_functions_scan.toml hooks.toml CMakeLists.txt CMakePresets.json; do
   cp "../$f" payload/project/
@@ -29,6 +30,7 @@ cp ../generated/rexglue.cmake payload/project/generated/
 cp ../assets/keys/*.png payload/project/assets/keys/ 2>/dev/null || true
 cp ../assets/keys/qte/*.png payload/project/assets/keys/qte/ 2>/dev/null || true
 cp ../assets/ps/*.png payload/project/assets/ps/ 2>/dev/null || true
+cp ../assets/pipelines/*.refs payload/project/assets/pipelines/ 2>/dev/null || true
 cp ../tools/tbc_config.py tbc_config.py
 cp ../licenses/*.txt payload/licenses/
 cp ../LICENSE payload/licenses/bourne-conspiracy-x360-recomp-LICENSE.txt 2>/dev/null || true

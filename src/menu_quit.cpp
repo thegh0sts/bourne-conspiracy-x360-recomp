@@ -18,6 +18,12 @@
 // The widgets are found by name, so it works in every language: their rectangles
 // (UIObject.RenderBounds, +0x21C) tell which label is which, their StateStack (+0x9C) which has
 // focus (a UIState_Focused in it). Offsets from the development ui_probe (git history).
+//
+// The main menu counts as on screen only while its scene is the top open scene with a focused
+// control (GameUISceneClient.ActiveScenes, as menu_mouse.cpp finds the menu on screen): its
+// submenus (Extras, Replay Chapter) are scenes opened on top of it that draw their entries at the
+// main menu's own places, and with five entries Extras looked just like it (Quit Game under
+// Credits, 29 Nov).
 
 #include "generated/default/tbc_pch.h"
 
@@ -54,6 +60,7 @@ namespace {
 constexpr uint32_t kObjects = 0x83655774;  // GObjObjects: data, count
 constexpr uint32_t kRenderBounds = 0x21C;
 constexpr uint32_t kStateStack = 0x9C;
+constexpr uint32_t kOwnerScene = 0x19C;  // UIObject.OwnerScene
 constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kStart = 0x0010, kA = 0x1000;
 constexpr int kStick = 12000;
 constexpr auto kRecent = std::chrono::milliseconds(300);
@@ -121,6 +128,13 @@ struct State {
   std::map<std::tuple<uint32_t, uint32_t, uint32_t>, std::string> names;  // (object, name, outer)
   std::map<uint32_t, Scene> scenes;  // by scene (the buttons' outer)
   uint32_t hint = 0;                 // MenuHintText label
+  // The open scenes (GameUISceneClient.ActiveScenes, bottom to top) and every menu control, to
+  // tell which scene is on top: the main menu's, or a submenu's over it.
+  uint32_t client_class = 0, client = 0, active_scenes = 0;
+  bool looked_for_scenes = false;
+  std::vector<uint32_t> controls;
+  uint32_t top_scene = 0;
+  int top_logged = 0;
   Rect hint_rect;
   // From the last poll: the live main menu.
   Rect cheats, campaign;
@@ -206,12 +220,25 @@ void Scan(State& s, const PPCContext& ctx, uint8_t* base) {
   if (!Readable(data) || count > 2000000) return;
   s.scenes.clear();
   s.hint = 0;
+  s.controls.clear();
+  const bool find_client = !s.client || !IsObject(s.client) || Load32(base, s.client + 0x30) != s.client_class;
+  if (find_client) s.client = 0;
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t o = Load32(base, data + 4 * i);
     if (!IsObject(o)) continue;
     const uint32_t cls = Load32(base, o + 0x30);
     if (!IsObject(cls)) continue;
     const std::string& cn = ClassName(s, ctx, base, cls);
+    if (find_client && cn == "Engine.GameUISceneClient" &&
+        Name(s, ctx, base, o).find("Default__") == std::string::npos) {
+      s.client = o;
+      s.client_class = cls;
+    }
+    // Menu controls (buttons of any kind, checkboxes, sliders) in a scene, as menu_mouse.cpp finds them.
+    if ((cn.ends_with("Button") || cn.ends_with("Checkbox") || cn.ends_with("Slider")) &&
+        s.controls.size() < 2048 && IsObject(Load32(base, o + kOwnerScene))) {
+      s.controls.push_back(o);
+    }
     const bool button = cn == "Engine.UILabelButton";
     if (!button && cn != "Engine.UILabel") continue;
     const std::string& name = Name(s, ctx, base, o);
@@ -224,6 +251,34 @@ void Scan(State& s, const PPCContext& ctx, uint8_t* base) {
       s.hint = o;
     }
   }
+  // GameUISceneClient.ActiveScenes' offset, once: the property's (UProperty +0x60), found among
+  // the class's property objects (their outer).
+  if (s.client_class && !s.active_scenes && !s.looked_for_scenes) {
+    s.looked_for_scenes = true;
+    for (uint32_t i = 0; i < count && !s.active_scenes; ++i) {
+      const uint32_t o = Load32(base, data + 4 * i);
+      if (!IsObject(o) || Load32(base, o + 0x28) != s.client_class) continue;
+      if (Name(s, ctx, base, o).ends_with("ActiveScenes")) s.active_scenes = Load32(base, o + 0x60);
+    }
+    REXLOG_INFO("menu_quit: GameUISceneClient {:08X}, ActiveScenes at +{:X}", s.client_class, s.active_scenes);
+  }
+}
+
+// The top open scene with a focused control (ActiveScenes is bottom to top; overlays like the
+// button bar have no controls and are passed over), 0 if none, or 1 if the open scenes aren't
+// known (then any scene goes, as before).
+uint32_t TopScene(State& s, const PPCContext& ctx, uint8_t* base) {
+  if (!s.client || !s.active_scenes || !IsObject(s.client) || !Readable(s.client + s.active_scenes + 8)) return 1;
+  const uint32_t arr = Load32(base, s.client + s.active_scenes), n = Load32(base, s.client + s.active_scenes + 4);
+  if (!IsObject(arr) || n >= 64) return 1;
+  for (uint32_t k = n; k-- > 0;) {
+    const uint32_t scene = Load32(base, arr + 4 * k);
+    if (!IsObject(scene)) continue;
+    for (uint32_t o : s.controls) {
+      if (IsObject(o) && Load32(base, o + kOwnerScene) == scene && Focused(s, ctx, base, o)) return scene;
+    }
+  }
+  return 0;
 }
 
 // Every controller poll: rectangles and focus of the live main menu (the scene with a focused
@@ -239,12 +294,21 @@ void Refresh(State& s, const PPCContext& ctx, uint8_t* base) {
   }
   s.found = false;
   s.focused = kOther;
+  const uint32_t top = TopScene(s, ctx, base);
+  if (top != s.top_scene && s.top_logged < 60) {
+    ++s.top_logged;
+    REXLOG_INFO("menu_quit: top menu scene {}", top == 1 ? std::string("unknown")
+                                                   : top ? Name(s, ctx, base, top) : std::string("none"));
+  }
+  s.top_scene = top;
   for (auto& [scene, sc] : s.scenes) {
     sc.any_focused = false;
     Rect cheats, campaign;
     Role focused = kOther;
+    bool on_top = top == 1;
     for (auto& b : sc.buttons) {
       if (!IsObject(b.object)) continue;
+      if (Load32(base, b.object + kOwnerScene) == top) on_top = true;
       b.rect = Bounds(base, b.object);
       b.focused = Focused(s, ctx, base, b.object);
       if (b.focused) {
@@ -254,7 +318,7 @@ void Refresh(State& s, const PPCContext& ctx, uint8_t* base) {
       if (b.role == kCheats) cheats = b.rect;
       if (b.role == kCampaign) campaign = b.rect;
     }
-    if (sc.any_focused && cheats.valid() && campaign.valid()) {
+    if (on_top && sc.any_focused && cheats.valid() && campaign.valid()) {
       s.found = true;
       if (!s.texts.count(scene)) {
         if (s.texts.size() > 16) s.texts.clear();
@@ -389,7 +453,7 @@ bool OnDrawString(PPCContext& ctx, uint8_t* base) {
   // in their rows. Its submenus reuse the same places and its scene stays around under them, so
   // its own places alone can't tell: Replay Chapter lists one chapter per row from the bottom up
   // (with five unlocked it fills exactly Campaign to Cheats) with each chapter's city to its left,
-  // and Extras fills all five rows and a sixth.
+  // and Extras fills five or six rows. (Refresh also needs the main menu's scene on top.)
   const double row_h = s.cheats.b - s.cheats.t;
   if (std::fabs(x - s.cheats.l) < 4.0) {
     for (size_t i = 0; i < s.rows.size(); ++i) {

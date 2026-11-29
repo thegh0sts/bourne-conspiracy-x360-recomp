@@ -177,7 +177,10 @@ OLD_SCALE_NAMES = {"1x (original)": SCALES[0], "2x": SCALES[2], "3x": SCALES[3],
 # bilinear looked very pixelated next to it.
 UPSCALE = ["Bilinear (original)", "FSR (sharper 3D, softer text)", "CAS (sharpen only)"]
 UPSCALE_FLAG = {UPSCALE[1]: "fsr", UPSCALE[2]: "cas"}
-AA = ["Off", "FXAA", "FXAA (strong)"]
+# Anti-aliasing, in the native renderer's present pass on the finished picture: FXAA (patch 0010, BOTS_GFX_FXAA=1)
+# or SMAA 1x (patch 0037, BOTS_GFX_SMAA=1: sharper, better on thin lines, and leaves the subtitles alone where FXAA
+# speckles them; FXAA is skipped with it). SMAA is the default (0.3.7).
+AA = ["Off", "FXAA", "SMAA"]
 # Texture filtering (native renderer, BOTS_GFX_FORCE_ANISO, native-plugin/patches/0009): raises the
 # game's anisotropic filtering to at least this on its surface textures (mipmapped, linearly
 # filtered), so floors, roads and walls stay sharp at an angle. The HUD, fonts and lookup
@@ -351,10 +354,9 @@ DEFAULTS = {
     "screen_ratio": "16:9",
     "resolution": "Original (720p)",
     "render_scale": SCALES[0],
-    "aa": "Off",
+    "aa": "SMAA",
     "upscale": UPSCALE[1],
     "vsync": True,
-    "original_pacing": False,
     "fps_counter": "Off",
     "achievement_popups": True,
     "vibration_strength": 100,
@@ -424,6 +426,11 @@ def load_settings():
         s["fps"] = DEFAULTS["fps"]
     s.pop("renderer", None)     # 0.3.6 and earlier: Native or Xenos; the native renderer is the only one now
     s.pop("render_path", None)  # Xenos's graphics path
+    if s.get("aa") == "FXAA (strong)":  # 0.3.6 and earlier
+        s["aa"] = "FXAA"
+    if s.get("aa") not in AA:
+        s["aa"] = DEFAULTS["aa"]
+    s.pop("original_pacing", None)  # 0.3.6 and earlier: Original Xbox 360 frame pacing (the guest vsync), removed
     # 0.3.6 and earlier: Depth of field and Bloom were separate switches; now one (on if both were on).
     if "bloom" in stored:
         s["depth_of_field"] = bool(s.get("depth_of_field", True)) and bool(stored["bloom"])
@@ -1089,9 +1096,9 @@ def game_args(s, screen=None):
         args += ["--window_width", str(ww), "--window_height", str(wh)]
     if s.get("upscale") in UPSCALE_FLAG and IS_WINDOWS:
         args += ["--present_effect", UPSCALE_FLAG[s["upscale"]]]
-    # Guest vsync (the plugin's imitation of the Xbox 360 vblank): off, with tbc.exe's own
-    # frame limiter holding the frame rate, unless "original frame pacing" is ticked.
-    args.append("--vsync=true" if s.get("original_pacing") else "--vsync=false")
+    # Guest vsync (the plugin's imitation of the Xbox 360 vblank): off, with tbc.exe's own frame limiter holding the
+    # frame rate. (Until 0.3.6 the launcher's "Original Xbox 360 frame pacing" turned it on: slower, and removed.)
+    args.append("--vsync=false")
     # Display VSync: the Vulkan presenter picks the first present mode allowed of immediate (tears), mailbox (no
     # tearing, drops frames) and FIFO (waits for the display). VSync on allows neither of the first two, so it waits
     # for the display; off allows both, so presents don't stall the graphics queue the emulation uses. Always passed:
@@ -1163,10 +1170,10 @@ def game_env(s):
     # A hair over the exact scale, so 1600 / 720 gives 1600 lines rather than 1599.
     k = scale_factor(s["render_scale"])
     env["BOTS_GFX_RENDER_SCALE"] = f"{k:g}" if k in (1, 1.5, 2, 3) else f"{k + 1e-6:.6f}"
-    # FXAA in the native renderer's last pass (native-plugin/patches/0010).
-    fxaa = {"FXAA": "1", "FXAA (strong)": "2"}.get(s.get("aa"))
-    if fxaa:
-        env["BOTS_GFX_FXAA"] = fxaa
+    # FXAA in the native renderer's last pass (native-plugin/patches/0010), or SMAA before it (0037). Both always
+    # set, so a value left in the environment can't override the launcher.
+    env["BOTS_GFX_FXAA"] = "1" if s.get("aa") == "FXAA" else "0"
+    env["BOTS_GFX_SMAA"] = "1" if s.get("aa") == "SMAA" else "0"
     aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
     if aniso:
         env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
@@ -1338,11 +1345,13 @@ def dropdown(parent, bg, labels, current, choose, width=None):
     return holder
 
 
-def button_group(parent, bg, labels, current, choose, var, per_row=5):
+def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
     """A toggle button group: joined buttons, one per label, the current one lit, sharing the control column
     equally; more than per_row wrap to another row. current() gives the lit button's index, choose(i) picks one;
     redrawn whenever var changes. Click a button, or Left/Right when the group has focus (Space moves to the next
-    one). The returned frame's set_labels(labels) replaces the buttons (lists that change with other settings)."""
+    one). The returned frame's set_labels(labels) replaces the buttons (lists that change with other settings).
+    width: each button's width in characters, 1 in the settings (the grid stretches the group to the control
+    column); more where the group sits at its own size (the launcher language, top right: 5, as 007's)."""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
                       highlightcolor=ACCENT_HOVER, takefocus=1)
     buttons = []
@@ -1374,7 +1383,7 @@ def button_group(parent, bg, labels, current, choose, var, per_row=5):
             row, col = divmod(i, cols)
             # the last button of a short last row takes the rest of the row
             span = cols - col if i == len(new) - 1 else 1
-            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=1, pady=2, cursor="hand2")
+            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=width, pady=2, cursor="hand2")
             b.grid(row=row, column=col, columnspan=span, sticky="nsew", padx=(1 if col else 0, 0),
                    pady=(1 if row else 0, 0))
             b.bind("<Button-1>", lambda _, i=i: pick(i))
@@ -1446,7 +1455,7 @@ CHOICE_LABELS = {
     "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT"},
     "render_threads": {RENDER_THREADS[1]: "1"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
-    "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "FXAA strong"},
+    "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "SMAA"},
     "fps": {FPS[0]: "30", FPS[1]: "60", FPS[2]: "120", FPS[3]: "144", FPS[4]: "∞"},
     "fps_counter": {FPS_COUNTER[0]: "Off", FPS_COUNTER[1]: "FPS", FPS_COUNTER[2]: "Detailed"},
     "input_device": {INPUT_DEVICES[0]: "Controller", INPUT_DEVICES[1]: "KBM"},
@@ -1467,6 +1476,8 @@ CREDITS = [
     ("WetRecomp", "By nikolaygorb: the GPU-wait hook, display refresh matching and the XMA audio decoder fixes. MIT "
                   "licence.", "https://github.com/nikolaygorb/WetRecomp"),
     ("AMD FidelityFX", "FSR 1 upscaling and CAS sharpening.", "https://gpuopen.com"),
+    ("SMAA", "By Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez: the SMAA "
+             "anti-aliasing. MIT licence.", "https://github.com/iryoku/smaa"),
 ]
 
 
@@ -1493,13 +1504,15 @@ class SettingsView(tk.Frame):
         tk.Label(head, text=APP_NAME.upper(), font=("Segoe UI", 22, "bold"), fg=ACCENT, bg=BG).pack(side="left")
         tk.Label(head, text="PC PORT", font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="left", anchor="s", padx=(12, 0), pady=(0, 6))
-        # The launcher's language, top right: "Same as game" or one of the five, each in its own language.
+        # The launcher's language, top right: a button group, Game (as the game's language) or one of the five by its
+        # code (EN DE FR ES IT).
         choices = ["same"] + list(launcher_text.LANGUAGE_CODES)
-        names = [tr("Same as game")] + [launcher_text.NATIVE_NAMES[c] for c in launcher_text.LANGUAGE_CODES]
+        names = [tr("Game")] + [c.upper() for c in launcher_text.LANGUAGE_CODES]
         current = self.s.get("launcher_language", "same")
         self.vars["launcher_language"] = tk.StringVar(value=current if current in choices else "same")
-        dropdown(head, BG, names, lambda: choices.index(self.vars["launcher_language"].get()),
-                 lambda i: self._launcher_language(choices[i]), width=16).pack(side="right", anchor="s")
+        button_group(head, BG, names, lambda: choices.index(self.vars["launcher_language"].get()),
+                     lambda i: self._launcher_language(choices[i]), self.vars["launcher_language"],
+                     per_row=len(names), width=5).pack(side="right", anchor="s")
         tk.Label(head, text=tr("Launcher language"), font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="right", anchor="s", padx=(16, 6), pady=(0, 2))
         tk.Label(head, text=tr("Launcher {version}", version=VERSION), font=("Segoe UI", 9), fg=DIM, bg=BG
@@ -1584,19 +1597,19 @@ class SettingsView(tk.Frame):
         note(box, 8, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
                       "sharpens.")
         self._choice(box, 9, "aa", "Anti-aliasing", AA)
+        note(box, 10, "Smooths jagged edges. SMAA keeps textures and text sharper and handles thin lines better; FXAA "
+                      "is softer. Matters most at 720p and 1080p render resolution.")
         self._display_changed()  # Linux: no upscaling choice
-        self._choice(box, 10, "fps", "Frame rate", FPS)
+        self._choice(box, 11, "fps", "Frame rate", FPS)
         # Above 60, scripted scenes can stall (README, Known issues); the driver's frame generation
         # on top of 60 is the smooth option until that's fixed.
-        note(box, 11, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
+        note(box, 12, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
                       "motion, keep 60 and turn on your graphics driver's frame generation (NVIDIA Smooth Motion, AMD "
                       "Fluid Motion Frames).")
-        self._choice(box, 12, "fps_counter", "FPS counter", FPS_COUNTER)
-        self._toggle(box, 13, "vsync", "VSync")
-        note(box, 14, "Off may tear, but can be faster.")
-        self._toggle(box, 15, "original_pacing", "Original Xbox 360 frame pacing")
-        note(box, 16, "Paces frames as the console did: slower.")
-        self._toggle(box, 17, "achievement_popups", "Achievement pop-ups")
+        self._choice(box, 13, "fps_counter", "FPS counter", FPS_COUNTER)
+        self._toggle(box, 14, "vsync", "VSync")
+        note(box, 15, "Off may tear, but can be faster.")
+        self._toggle(box, 16, "achievement_popups", "Achievement pop-ups")
 
         box = self._page("Graphics")
         for row, (key, text) in enumerate((("motion_blur", "Motion blur"),

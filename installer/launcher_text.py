@@ -830,6 +830,16 @@ TEXT = {
         'Profondeur de champ / Bloom',
         'Profundidad de campo / Bloom',
         'Profondità di campo / Bloom'),
+    'Smooths jagged edges. SMAA keeps textures and text sharper and handles thin lines better; FXAA is softer. Matters most at 720p and 1080p render resolution.': (
+        'Glättet gezackte Kanten. SMAA hält Texturen und Text schärfer und kommt besser mit dünnen Linien zurecht; FXAA ist weicher. Am wichtigsten bei 720p und 1080p Renderauflösung.',
+        'Lisse les bords crénelés. SMAA garde les textures et le texte plus nets et gère mieux les lignes fines ; FXAA est plus doux. Surtout utile en résolution de rendu 720p et 1080p.',
+        'Suaviza los bordes dentados. SMAA mantiene las texturas y el texto más nítidos y maneja mejor las líneas finas; FXAA es más suave. Importa sobre todo a 720p y 1080p de resolución de renderizado.',
+        'Ammorbidisce i bordi seghettati. SMAA mantiene texture e testo più nitidi e gestisce meglio le linee sottili; FXAA è più morbido. Conta soprattutto a 720p e 1080p di risoluzione di rendering.'),
+    'By Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez: the SMAA anti-aliasing. MIT licence.': (
+        'Von Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro und Diego Gutierrez: die SMAA-Kantenglättung. MIT-Lizenz.',
+        "Par Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro et Diego Gutierrez : l'anticrénelage SMAA. Licence MIT.",
+        'De Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro y Diego Gutierrez: el antialiasing SMAA. Licencia MIT.',
+        "Di Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro e Diego Gutierrez: l'antialiasing SMAA. Licenza MIT."),
     'Render threads': (
         'Render-Threads',
         'Threads de rendu',

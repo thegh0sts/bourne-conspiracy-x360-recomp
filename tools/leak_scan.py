@@ -45,7 +45,10 @@ SECRETS = [
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    # UTF-8 with replacement: a staged binary or non-UTF-8 file (a trace, a dump) mustn't crash the scan; its
+    # lines are still checked, with the bytes that aren't text shown as U+FFFD.
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", check=True).stdout
 
 
 def patterns():

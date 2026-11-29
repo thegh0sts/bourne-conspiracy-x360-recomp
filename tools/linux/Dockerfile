@@ -27,9 +27,10 @@ RUN G=/usr/lib/gcc-14/lib/gcc/x86_64-linux-gnu/14 \
  && ln -sf /usr/bin/ld.lld-21 /usr/local/bin/ld.lld \
  && for t in llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip; do ln -sf /usr/bin/$t-21 /usr/local/bin/$t; done
 
-# CMake from Kitware (sniper's is older than the SDK's minimum, 3.25).
+# CMake from Kitware (sniper's is older than the SDK's minimum, 3.25). sniper has no /opt: made first.
 ARG CMAKE_VERSION=3.31.6
-RUN curl -fsSL https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz \
+RUN mkdir -p /opt \
+ && curl -fsSL https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz \
     | tar -xz -C /opt \
  && ln -sf /opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin/cmake /usr/local/bin/cmake \
  && ln -sf /opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin/ctest /usr/local/bin/ctest

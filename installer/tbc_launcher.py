@@ -390,6 +390,7 @@ DEFAULTS = {
     "custom_reticle": False,
     "reticle_size": 100,
     "close_on_play": True,
+    "detailed_logs": False,
     # The launcher's own language (launcher_text.py): "same" as the game's, or en / de / fr / es / it.
     "launcher_language": "same",
 }
@@ -1038,12 +1039,23 @@ def load_achievements(info, language=1):
     return data["achievements"]
 
 
+def rotate_game_log(log: Path):
+    """Start each game session with a fresh game.log: the runtime appends to its log file, so it grew with every
+    session (a player's reached 150 MB). The last session's log is kept as game.previous.log."""
+    try:
+        if log.is_file():
+            os.replace(log, log.with_name("game.previous.log"))
+    except OSError:
+        pass  # in use or read-only: the game appends to it as before
+
+
 def save_crash_report(info) -> Path:
     """Zip the game log, the newest crash files and the launcher settings onto the desktop."""
     root = logs_dir(info)
     exe_logs = Path(info["exe"]).parent / "logs"
     files = []
-    for p in (root / "game.log", root / "install.log", SETTINGS_PATH, install_info_path()):
+    for p in (root / "game.log", root / "game.previous.log", root / "install.log", Path(info["exe"]).parent / "tbc.toml",
+              SETTINGS_PATH, install_info_path()):
         if p.is_file():
             files.append(p)
     crash = sorted(exe_logs.glob("crash-*.*"), key=lambda p: p.stat().st_mtime, reverse=True) if exe_logs.is_dir() else []
@@ -1255,6 +1267,9 @@ def game_env(s):
     # set, so a value left in the environment can't override the launcher.
     env["BOTS_GFX_FXAA"] = "1" if s.get("aa") == "FXAA" else "0"
     env["BOTS_GFX_SMAA"] = "1" if s.get("aa") == "SMAA" else "0"
+    # The renderer's status lines (native-plugin/patches/0038): every 600 frames (10 s at 60 FPS) with Detailed logs,
+    # else every 3600 (a minute). They were most of a long session's log.
+    env["BOTS_GFX_STATS_FRAMES"] = "600" if s.get("detailed_logs") else "3600"
     aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
     if aniso:
         env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
@@ -1700,15 +1715,18 @@ class SettingsView(tk.Frame):
         self._button_stack(box, 2, [(tr("Open logs"), self.open_logs),
                                     (tr("Save crash report"), self.crash_report),
                                     (tr("Check for updates"), lambda: self.check_updates(manual=True))])
-        self._subheading(box, 4, "Game")
-        self._choice(box, 5, "language", "Game language", list(LANGUAGES))
-        note(box, 6, "The game's voices, subtitles and text, all in this language (each language has only its own "
+        self._toggle(box, 4, "detailed_logs", "Detailed logs")
+        note(box, 5, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
+                     "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
+        self._subheading(box, 6, "Game")
+        self._choice(box, 7, "language", "Game language", list(LANGUAGES))
+        note(box, 8, "The game's voices, subtitles and text, all in this language (each language has only its own "
                      "voices and subtitles). The achievement names follow it too.")
-        setting_name(box, 7, "Shader cache")
-        note(box, 8, "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows "
-                     "glitches after an update, clearing makes the game build them again as it meets them (some "
-                     "stutter at first).")
-        self._button_stack(box, 7, [(tr("Clear shader cache"), self.clear_shader_cache)])
+        setting_name(box, 9, "Shader cache")
+        note(box, 10, "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows "
+                      "glitches after an update, clearing makes the game build them again as it meets them (some "
+                      "stutter at first).")
+        self._button_stack(box, 9, [(tr("Clear shader cache"), self.clear_shader_cache)])
 
         box = self._page("Display")
         self._toggle(box, 0, "fullscreen", "Fullscreen")
@@ -2511,6 +2529,7 @@ class SettingsView(tk.Frame):
             messagebox.showwarning(tr("Play"), tr("Couldn't change the intro movies ({error}). Starting anyway.",
                                                   error=e))
         log = Path(self.info.get("root", exe.parent)) / "game.log"
+        rotate_game_log(log)
         screen = (self.winfo_screenwidth(), self.winfo_screenheight())
         try:
             s["toml_written"], kept = sync_game_toml(exe.parent / "tbc.toml", game_cvars(s, screen),

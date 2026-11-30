@@ -1520,6 +1520,66 @@ TEXT = {
         'Votre disque. Un installateur. Prêt à jouer.',
         'Tu disco. Un instalador. Listo para jugar.',
         'Il tuo disco. Un installer. Pronto per giocare.'),
+    'Detailed logs': (
+        'Ausführliche Logs',
+        'Journaux détaillés',
+        'Registros detallados',
+        'Log dettagliati'),
+    "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer asks for logs. Each start begins a new log; the one before is kept as game.previous.log.": (
+        'Die Statuszeilen des Renderers alle 10 Sekunden statt jede Minute. Einschalten, wenn ein Entwickler um Logs bittet. Jeder Start beginnt ein neues Log; das vorherige bleibt als game.previous.log erhalten.',
+        "Les lignes d'état du moteur de rendu toutes les 10 secondes au lieu de chaque minute. À activer quand un développeur demande des journaux. Chaque lancement commence un nouveau journal ; le précédent est conservé sous game.previous.log.",
+        'Las líneas de estado del renderizador cada 10 segundos en lugar de cada minuto. Actívalo cuando un desarrollador pida registros. Cada inicio empieza un registro nuevo; el anterior se guarda como game.previous.log.',
+        "Le righe di stato del renderer ogni 10 secondi invece che ogni minuto. Attivalo quando uno sviluppatore chiede i log. Ogni avvio inizia un nuovo log; quello precedente resta come game.previous.log."),
+    '1  Choose your game disc image (or an extracted game folder)': (
+        '1  Wähle dein Disc-Abbild des Spiels (oder einen entpackten Spielordner)',
+        "1  Choisissez l'image disque du jeu (ou un dossier du jeu déjà extrait)",
+        '1  Elige la imagen de disco del juego (o una carpeta del juego ya extraída)',
+        "1  Scegli l'immagine disco del gioco (o una cartella del gioco già estratta)"),
+    'Folder...': (
+        'Ordner...',
+        'Dossier...',
+        'Carpeta...',
+        'Cartella...'),
+    'Choose the folder you extracted the game into (it has default.xex)': (
+        'Wähle den Ordner, in den du das Spiel entpackt hast (er enthält default.xex)',
+        'Choisissez le dossier dans lequel vous avez extrait le jeu (il contient default.xex)',
+        'Elige la carpeta en la que extrajiste el juego (contiene default.xex)',
+        'Scegli la cartella in cui hai estratto il gioco (contiene default.xex)'),
+    'This folder has no default.xex. Choose the folder you extracted the game disc into (it has default.xex and BourneGame), or your .iso file.': (
+        'Dieser Ordner enthält keine default.xex. Wähle den Ordner, in den du die Spiel-Disc entpackt hast (er enthält default.xex und BourneGame), oder deine .iso-Datei.',
+        "Ce dossier ne contient pas de default.xex. Choisissez le dossier dans lequel vous avez extrait le disque du jeu (il contient default.xex et BourneGame), ou votre fichier .iso.",
+        'Esta carpeta no tiene default.xex. Elige la carpeta en la que extrajiste el disco del juego (contiene default.xex y BourneGame) o tu archivo .iso.',
+        'Questa cartella non contiene default.xex. Scegli la cartella in cui hai estratto il disco del gioco (contiene default.xex e BourneGame) o il tuo file .iso.'),
+    "Choose your game's .iso file (or extracted game folder) first.": (
+        'Wähle zuerst die .iso-Datei deines Spiels (oder den entpackten Spielordner).',
+        "Choisissez d'abord le fichier .iso de votre jeu (ou le dossier du jeu extrait).",
+        'Elige primero el archivo .iso de tu juego (o la carpeta del juego extraída).',
+        'Scegli prima il file .iso del gioco (o la cartella del gioco estratta).'),
+    'Choose your ISO (or game folder), then click Install.': (
+        'Wähle deine ISO (oder deinen Spielordner) und klicke dann auf Installieren.',
+        'Choisissez votre ISO (ou le dossier du jeu), puis cliquez sur Installer.',
+        'Elige tu ISO (o la carpeta del juego) y luego haz clic en Instalar.',
+        'Scegli la tua ISO (o la cartella del gioco), poi fai clic su Installa.'),
+    'Copying game files...': (
+        'Kopiere Spieldateien...',
+        'Copie des fichiers du jeu...',
+        'Copiando los archivos del juego...',
+        'Copia dei file di gioco...'),
+    'Copying game files... {percent}%': (
+        'Kopiere Spieldateien... {percent} %',
+        'Copie des fichiers du jeu... {percent} %',
+        'Copiando los archivos del juego... {percent} %',
+        'Copia dei file di gioco... {percent}%'),
+    "Couldn't copy {file} from the game folder.": (
+        '{file} konnte nicht aus dem Spielordner kopiert werden.',
+        'Impossible de copier {file} depuis le dossier du jeu.',
+        'No se pudo copiar {file} desde la carpeta del juego.',
+        'Impossibile copiare {file} dalla cartella del gioco.'),
+    "The chosen game folder is the install's own game folder, and it's incomplete. Choose your disc image or another copy of the game.": (
+        'Der gewählte Spielordner ist der Spielordner dieser Installation, und er ist unvollständig. Wähle dein Disc-Abbild oder eine andere Kopie des Spiels.',
+        "Le dossier choisi est le dossier du jeu de cette installation, et il est incomplet. Choisissez votre image disque ou une autre copie du jeu.",
+        'La carpeta elegida es la carpeta del juego de esta instalación y está incompleta. Elige tu imagen de disco u otra copia del juego.',
+        "La cartella scelta è la cartella di gioco di questa installazione ed è incompleta. Scegli l'immagine disco o un'altra copia del gioco."),
     '1  Choose your game disc image': (
         '1  Wähle dein Disc-Abbild des Spiels',
         "1  Choisissez l'image disque du jeu",

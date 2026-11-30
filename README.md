@@ -11,17 +11,17 @@ A native Windows port of *Robert Ludlum's The Bourne Conspiracy* (Xbox 360, titl
 ## Requirements
 
 - Windows 10/11, x64, with a graphics card and driver that support Vulkan. (Linux: an experimental build, `BourneConspiracy-linux-x86_64`, is on the releases page.)
-- Your own Xbox 360 disc image of the game, as an `.iso` file. The installer reads the game straight from it: there's nothing to extract or copy by hand.
+- Your own Xbox 360 disc image of the game, as an `.iso` file: the installer reads the game straight from it, so there's nothing to extract by hand. If you've already extracted your disc (with extract-xiso, say), you can choose that folder instead.
 - An internet connection for the first install, if the C++ build tools aren't on your PC yet (the installer downloads them), and some free disk space for the game files and the build.
 
 ## Install
 
 1. Make an `.iso` image of your own game disc, if you don't have one yet.
 2. Download **`BourneConspiracy.exe`** from the [latest release](https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest) and run it.
-3. Choose your `.iso` file and where to install, then click **Install**. The installer checks that the image is The Bourne Conspiracy, extracts the game files from it, installs the Visual Studio C++ build tools if they're missing (several GB, 10-30 minutes), and builds the game on your PC. The first install takes a while (the game's code is compiled on your PC); if it stops, run it again and it resumes.
+3. Choose your `.iso` file (**Choose ISO...**), or your already-extracted game folder (**Folder...**: the one with `default.xex` in it), and where to install, then click **Install**. The installer checks that it's The Bourne Conspiracy, extracts or copies the game files, installs the Visual Studio C++ build tools if they're missing (several GB, 10-30 minutes), and builds the game on your PC. The first install takes a while (the game's code is compiled on your PC); if it stops, run it again and it resumes.
 4. When it's done, `BourneConspiracy.exe` becomes the launcher, with a desktop shortcut: pick your settings and click **Play**.
 
-Keep your `.iso`: updates need it.
+Keep your `.iso` (or game folder): reinstalls can use it to check and repair the game files.
 
 ## Update
 

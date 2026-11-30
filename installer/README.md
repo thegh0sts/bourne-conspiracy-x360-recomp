@@ -2,7 +2,7 @@
 
 `BourneConspiracy.exe` is a single program for players:
 
-- **Not installed yet:** shows the installer. The player picks their own Xbox 360 disc image and it builds the game on their PC (reads the ISO, checks it's The Bourne Conspiracy, finds or installs the C++ build tools, uses the ReXGlue SDK packed into it (or downloads the stock SDK 0.10.1 if none is packed), builds `tbc.exe`, creates a desktop shortcut to the launcher).
+- **Not installed yet:** shows the installer. The player picks their own Xbox 360 disc image, or a folder they already extracted it into, and it builds the game on their PC (reads the ISO or copies the folder, checks it's The Bourne Conspiracy, finds or installs the C++ build tools, uses the ReXGlue SDK packed into it (or downloads the stock SDK 0.10.1 if none is packed), builds `tbc.exe`, creates a desktop shortcut to the launcher).
 - **Installed:** shows the settings screen and a Play button.
 
 Nothing from the game ships with it. Running the installer again resumes where it stopped.

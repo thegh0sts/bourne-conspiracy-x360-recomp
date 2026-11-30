@@ -1071,96 +1071,177 @@ def window_size(s, screen):
 
 
 def game_args(s, screen=None):
-    """ReXGlue command-line settings, only when not at default. Valued settings use the
-    "--name value" form already used for --gpu_plugin; on/off settings use "--name=value"."""
-    args = ["--gpu_plugin", GPU_PLUGIN]
-    if is_ultrawide(s["resolution"]):
-        w, h = RES_SIZE[s["resolution"]]
-        args += ["--aspect_ratio", f"{w / h:.4f}"]
-    # Always pass fullscreen explicitly: the runtime's own default is fullscreen, so
-    # leaving the flag out when the box is unticked still opened full screen.
-    args.append("--fullscreen=true" if s["fullscreen"] else "--fullscreen=false")
-    if is_ultrawide(s["resolution"]):
-        w, h = RES_SIZE[s["resolution"]]
-        args += ["--video_mode_width", str(w), "--video_mode_height", str(h)]
-    elif s["resolution"] in RES_FLAG:
-        if s["fullscreen"]:
-            args += ["--resolution", RES_FLAG[s["resolution"]]]
-        else:
-            # --resolution also sizes the window, so a 4K preset fills the screen even
-            # when windowed. Set the game's output size and the window size separately.
-            w, h = RES_SIZE[s["resolution"]]
-            args += ["--video_mode_width", str(w), "--video_mode_height", str(h)]
-    if not s["fullscreen"]:
-        ww, wh = window_size(s, screen)
-        args += ["--window_width", str(ww), "--window_height", str(wh)]
-    if s.get("upscale") in UPSCALE_FLAG and IS_WINDOWS:
-        args += ["--present_effect", UPSCALE_FLAG[s["upscale"]]]
+    """The command-line flags the launcher passes. Only the renderer: every setting the launcher owns goes into
+    tbc.toml instead (game_cvars, sync_game_toml), because the command line outranks tbc.toml in the runtime, and
+    until 0.3.7 that made hand edits of tbc.toml, and changes saved from the game's debug menu (which writes
+    tbc.toml), look ignored."""
+    return ["--gpu_plugin", GPU_PLUGIN]
+
+
+def game_cvars(s, screen=None) -> dict:
+    """The runtime settings (cvars) the launcher owns, with explicit values, defaults included, so a setting
+    turned back to its default here also replaces an older value in tbc.toml. Key binds only with keyboard and
+    mouse on (with a controller they do nothing, and a hand-made set is left alone)."""
+    c = {}
+    ultrawide = is_ultrawide(s["resolution"])
+    c["aspect_ratio"] = RES_SIZE[s["resolution"]][0] / RES_SIZE[s["resolution"]][1] if ultrawide else 0.0
+    # Always explicit: the runtime's own default is fullscreen.
+    c["fullscreen"] = bool(s["fullscreen"])
+    # --resolution (a preset) also sizes the window, so a 4K preset fills the screen even when windowed: used
+    # full screen only; otherwise the game's output size and the window size are set separately.
+    c["resolution"] = RES_FLAG[s["resolution"]] if s["fullscreen"] and not ultrawide and s["resolution"] in RES_FLAG \
+        else ""
+    if ultrawide or (not s["fullscreen"] and s["resolution"] in RES_SIZE):
+        c["video_mode_width"], c["video_mode_height"] = RES_SIZE[s["resolution"]]
+    else:
+        c["video_mode_width"], c["video_mode_height"] = 1280, 720  # the runtime's defaults
+    c["window_width"], c["window_height"] = (0, 0) if s["fullscreen"] else window_size(s, screen)
+    c["present_effect"] = UPSCALE_FLAG.get(s.get("upscale"), "bilinear") if IS_WINDOWS else "bilinear"
     # Guest vsync (the plugin's imitation of the Xbox 360 vblank): off, with tbc.exe's own frame limiter holding the
     # frame rate. (Until 0.3.6 the launcher's "Original Xbox 360 frame pacing" turned it on: slower, and removed.)
-    args.append("--vsync=false")
+    c["vsync"] = False
     # Display VSync: the Vulkan presenter picks the first present mode allowed of immediate (tears), mailbox (no
     # tearing, drops frames) and FIFO (waits for the display). VSync on allows neither of the first two, so it waits
-    # for the display; off allows both, so presents don't stall the graphics queue the emulation uses. Always passed:
-    # the runtime's defaults allow both. (Until 0.3.6 this was Xenos's --d3d12_allow_variable_refresh_rate_and_tearing,
-    # which the native renderer ignores, so VSync had no effect with it.)
-    tearing = "false" if s["vsync"] else "true"
-    args += [f"--vulkan_allow_present_mode_immediate={tearing}", f"--vulkan_allow_present_mode_mailbox={tearing}"]
-    rate, _ = FPS_MODE[s["fps"]]
-    args.append(f"--frame_rate={rate}")
+    # for the display; off allows both, so presents don't stall the graphics queue the emulation uses. (Until 0.3.6
+    # this was Xenos's --d3d12_allow_variable_refresh_rate_and_tearing, which the native renderer ignores.)
+    tearing = not s["vsync"]
+    c["vulkan_allow_present_mode_immediate"] = tearing
+    c["vulkan_allow_present_mode_mailbox"] = tearing
+    c["frame_rate"] = FPS_MODE[s["fps"]][0]
     counter = s.get("fps_counter", "Off")
-    if counter != "Off":
-        args.append("--show_fps=true")
-        if counter.startswith("Detailed"):
-            args.append("--show_fps_detail=true")
-    if not s.get("achievement_popups", True):
-        args.append("--achievement_popups=false")
+    c["show_fps"] = counter != "Off"
+    c["show_fps_detail"] = counter.startswith("Detailed")
+    c["achievement_popups"] = bool(s.get("achievement_popups", True))
     # Controller vibration: src/vibration.cpp scales the game's rumble; at 0 the runtime's own switch turns it
     # off as well (rexglue InputSystem zeroes every rumble at XamInputSetState).
     strength = int(s.get("vibration_strength", 100))
-    if strength < 100:
-        args.append(f"--vibration_strength={strength}")
-    if strength <= 0:
-        args.append("--vibration=false")
-    args.append(f"--user_language={LANGUAGES.get(s.get('language'), 1)}")
-    if int(s.get("brightness", 100)) != 100:
-        args.append(f"--brightness={int(s['brightness']) / 100:.2f}")  # the native renderer's last pass
-    if s.get("trigger_attacks") and not s.get("kbm"):
-        # Fight prompts show light / heavy attack on RT / LT (R2 / L2) instead of X / Y
-        # (keyboard_prompts.cpp), to match the trigger bindings written to Xe-BourneInput.ini.
-        args.append("--pad_trigger_attacks=true")
-    if s.get("kbm"):
-        # Keyboard and mouse only: no controller driver. The config this mode writes (fight
-        # attacks off X / Y and onto the triggers, 6x camera turn rates for mouse look) would
-        # make a controller misbehave, and the prompts show keys.
-        args.append("--input_backend=none")
-        args += ["--mnk_mode=true", "--mnk_mouse=true",
-                 "--mnk_sensitivity", f"{int(s.get('mouse_sensitivity', 100)) / 100:.2f}",
-                 # Mouse movement starts just past the game's stick dead zone (the same value
-                 # written to Xe-BourneInput.ini above), so slow aiming isn't swallowed by it.
-                 # Needs SDK patch 0004; a stock SDK ignores it.
-                 "--mnk_mouse_deadzone", f"{int(s['deadzone']) / 100:.2f}"]
-        # Mouse look: the sensitivity slider's 100% is 2.0 (0.022 degrees a count x 2).
-        args.append(f"--mouse_look_sensitivity={2 * int(s.get('mouse_sensitivity', 100)) / 100:.2f}")
-        # Aiming (over the shoulder, shooting from cover): a percentage of the mouse sensitivity.
-        args.append(f"--mouse_look_aim_sensitivity={int(s.get('aim_sensitivity', 100)) / 100:.2f}")
-        # The full-stick turn rate the camera edit gives the game (65 degrees a second x the factor).
-        args.append(f"--mouse_look_full_rate={65 * MOUSE_RATE_FACTOR}")
-        # Direct (the default): the mouse's movement goes straight into the camera's angles;
-        # unticked, it's turned into a right-stick push as in 0.2.5-0.2.6.
-        if not s.get("mouse_look_direct", True):
-            args.append("--mouse_look_direct=false")
-        if not s.get("mouse_look", True):
-            args.append("--mouse_look=false")
-        # Fight prompts show light / heavy attack as [LMB] / [RMB] (keyboard_prompts.cpp), to
-        # match the trigger bindings written to Xe-BourneInput.ini above.
-        args.append("--keyboard_mouse_attacks=true")
+    c["vibration_strength"] = strength
+    c["vibration"] = strength > 0
+    c["user_language"] = LANGUAGES.get(s.get("language"), 1)
+    c["brightness"] = int(s.get("brightness", 100)) / 100  # the native renderer's last pass
+    kbm = bool(s.get("kbm"))
+    # Fight prompts show light / heavy attack on RT / LT (R2 / L2) instead of X / Y (keyboard_prompts.cpp), to
+    # match the trigger bindings written to Xe-BourneInput.ini.
+    c["pad_trigger_attacks"] = bool(s.get("trigger_attacks")) and not kbm
+    # Keyboard and mouse only: no controller driver. The config this mode writes (fight attacks off X / Y and onto
+    # the triggers, 6x camera turn rates for mouse look) would make a controller misbehave, and the prompts show keys.
+    c["input_backend"] = "none" if kbm else "sdl"
+    c["mnk_mode"] = kbm
+    c["mnk_mouse"] = kbm
+    sens = int(s.get("mouse_sensitivity", 100)) / 100
+    c["mnk_sensitivity"] = sens if kbm else 1.0
+    # Mouse movement starts just past the game's stick dead zone (the value written to Xe-BourneInput.ini), so slow
+    # aiming isn't swallowed by it. Needs SDK patch 0004; a stock SDK ignores it.
+    c["mnk_mouse_deadzone"] = int(s["deadzone"]) / 100 if kbm else 0.0
+    # Mouse look: the sensitivity slider's 100% is 2.0 (0.022 degrees a count x 2); aiming (over the shoulder, from
+    # cover) a percentage of it; the full-stick turn rate the camera edit gives the game (65 degrees a second x the
+    # factor); direct: the mouse's movement goes straight into the camera's angles (unticked: a right-stick push).
+    c["mouse_look_sensitivity"] = 2 * sens if kbm else 2.0
+    c["mouse_look_aim_sensitivity"] = int(s.get("aim_sensitivity", 100)) / 100 if kbm else 1.0
+    c["mouse_look_full_rate"] = float(65 * MOUSE_RATE_FACTOR) if kbm else 390.0
+    c["mouse_look_direct"] = bool(s.get("mouse_look_direct", True)) or not kbm
+    c["mouse_look"] = bool(s.get("mouse_look", True)) or not kbm
+    # Fight prompts show light / heavy attack as [LMB] / [RMB] (keyboard_prompts.cpp), to match the trigger bindings.
+    c["keyboard_mouse_attacks"] = kbm
+    if kbm:
         for name, keys in kbm_binds(s).items():
-            if keys:  # an empty value would leave the SDK's own default for that button
-                args.append(f"--{name}={keys}")
+            c[name] = keys or "F24"  # unbound: park it on a key keyboards don't have (empty = the SDK's default)
+    return c
+
+
+def toml_literal(value) -> str:
+    """A value as tbc.toml writes it: true/false, whole numbers, decimals with a point, quoted strings."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        text = f"{value:.6g}"
+        return text if any(ch in text for ch in ".en") else text + ".0"
+    return json.dumps(str(value))
+
+
+_TOML_LINE = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
+
+
+def _toml_value(text: str):
+    """The value of a top-level `name = value` line (what the runtime's settings save writes), or None."""
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            return json.JSONDecoder().raw_decode(text)[0]
+        except ValueError:
+            return None
+    if text.startswith("'"):
+        end = text.find("'", 1)
+        return text[1:end] if end > 0 else None
+    text = text.split("#", 1)[0].strip()
+    if text in ("true", "false"):
+        return text == "true"
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def sync_game_toml(path: Path, wanted: dict, state: dict):
+    """Put the launcher's settings into tbc.toml, the runtime's settings file next to tbc.exe, which it reads at
+    start and its debug menu saves to. The most recent change wins:
+    - a setting changed in tbc.toml since the last sync (by hand, or from the debug menu) is kept, and stays
+      kept at later syncs, until the launcher's own setting for it is changed;
+    - a setting changed in the launcher since the last sync is written;
+    - a setting missing from the file is written (the debug menu's save leaves out settings at their defaults).
+    Everything else in the file is kept as it is.
+
+    `state` (settings key "toml_written") is the last sync's {"launcher": what the launcher wanted, "file": what
+    the file then held}, as TOML literals. Returns (new state, kept): `kept` names the settings whose value in
+    tbc.toml isn't the launcher's."""
+    if state and "launcher" not in state:  # a test build's flat {name: file value}: the launcher unchanged since
+        state = {"launcher": {k: toml_literal(v) for k, v in wanted.items()}, "file": state}
+    last_launcher, last_file = (state or {}).get("launcher", {}), (state or {}).get("file", {})
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+    table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    found = {}
+    for i in range(table):
+        m = _TOML_LINE.match(lines[i])
+        if m and not lines[i].lstrip().startswith("#"):
+            found[m.group(1)] = (i, _toml_value(m.group(2)))
+    new_launcher, new_file, kept, added = {}, {}, [], []
+    for name, value in wanted.items():
+        want = toml_literal(value)
+        new_launcher[name] = want
+        if name not in found or found[name][1] is None:
+            if name in found:
+                lines[found[name][0]] = f"{name} = {want}"
             else:
-                args.append(f"--{name}=F24")  # unbound: park it on a key keyboards don't have
-    return args
+                added.append(f"{name} = {want}")
+            new_file[name] = want
+            continue
+        index, current = found[name]
+        have = toml_literal(current)
+        launcher_changed = name not in last_launcher or want != last_launcher[name]
+        if launcher_changed or have == want:
+            if have != want:
+                lines[index] = f"{name} = {want}"
+            new_file[name] = want
+        else:
+            new_file[name] = have  # changed in tbc.toml (now or before), not in the launcher since: keep it
+            kept.append(name)
+    if added:
+        head = lines[:table]
+        if not head:
+            head = ["# Runtime settings. The launcher writes its own settings here; a setting changed here (or from",
+                    "# the game's debug menu) is kept until it's changed again in the launcher."]
+        lines = head + added + lines[table:]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"launcher": new_launcher, "file": new_file}, kept
 
 
 def game_env(s):
@@ -2430,7 +2511,19 @@ class SettingsView(tk.Frame):
             messagebox.showwarning(tr("Play"), tr("Couldn't change the intro movies ({error}). Starting anyway.",
                                                   error=e))
         log = Path(self.info.get("root", exe.parent)) / "game.log"
-        args = [str(exe), "--game_data_root", str(game)] + game_args(s, (self.winfo_screenwidth(), self.winfo_screenheight())) + ["--log_file", str(log)]
+        screen = (self.winfo_screenwidth(), self.winfo_screenheight())
+        try:
+            s["toml_written"], kept = sync_game_toml(exe.parent / "tbc.toml", game_cvars(s, screen),
+                                                     s.get("toml_written") or {})
+        except OSError as e:
+            messagebox.showerror(tr("Play"), tr("Couldn't write the game's settings file, tbc.toml ({error}). Is the "
+                                                "game already running?", error=e))
+            return
+        save_settings(s)
+        self.saved = self._snapshot()
+        if kept:
+            summary += "; " + tr("from tbc.toml: {names}", names=", ".join(kept))
+        args = [str(exe), "--game_data_root", str(game)] + game_args(s, screen) + ["--log_file", str(log)]
         args += user_data_args(self.info, exe)
         try:
             if not (any(exe.parent.glob("rexgpu-native*.dll")) or any(exe.parent.glob("librexgpu-native*.so"))):

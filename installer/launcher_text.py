@@ -1445,6 +1445,16 @@ TEXT = {
         "Le jeu n'a pas encore été recompilé pour la {version} : les changements de cette version n'y sont pas, et ses nouveaux paramètres risquent de ne pas fonctionner.\n\nJouer quand même ? (Réinstallez maintenant pour le recompiler.)",
         'El juego aún no se ha recompilado para la {version}, así que los cambios de esta versión no están y sus nuevos ajustes pueden no funcionar.\n\n¿Jugar de todos modos? (Reinstala ahora para recompilarlo.)',
         'Il gioco non è ancora stato ricompilato per la {version}, quindi le modifiche di questa versione mancano e le nuove impostazioni potrebbero non funzionare.\n\nGiocare comunque? (Reinstalla ora per ricompilarlo.)'),
+    "Couldn't write the game's settings file, tbc.toml ({error}). Is the game already running?": (
+        'Die Einstellungsdatei des Spiels, tbc.toml, konnte nicht geschrieben werden ({error}). Läuft das Spiel bereits?',
+        "Impossible d'écrire le fichier de réglages du jeu, tbc.toml ({error}). Le jeu est-il déjà lancé ?",
+        'No se pudo escribir el archivo de ajustes del juego, tbc.toml ({error}). ¿Ya está abierto el juego?',
+        'Impossibile scrivere il file delle impostazioni del gioco, tbc.toml ({error}). Il gioco è già in esecuzione?'),
+    "from tbc.toml: {names}": (
+        'aus tbc.toml: {names}',
+        'depuis tbc.toml : {names}',
+        'de tbc.toml: {names}',
+        'da tbc.toml: {names}'),
     "Couldn't update the game's config files. Is the game already running?": (
         'Die Konfigurationsdateien des Spiels konnten nicht aktualisiert werden. Läuft das Spiel bereits?',
         'Impossible de mettre à jour les fichiers de configuration du jeu. Le jeu est-il déjà lancé ?',

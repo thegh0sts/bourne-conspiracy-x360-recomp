@@ -1,0 +1,27 @@
+From: thegh0sts
+Subject: Read <exe>.toml before the path settings
+
+SetupEnvironment read game_data_root, user_data_root, cache_root, update_data_root and
+metadata_root before it loaded the config, so those set in tbc.toml had no effect. Load the
+config at the start too (the later load stays: logging is set up by then, and OnConfigurePaths
+may give another path).
+
+diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
+index 32c7241..ce22b2b 100644
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -107,6 +107,14 @@ bool ReXApp::OnInitialize() {
+ bool ReXApp::SetupEnvironment() {
+   auto exe_dir = rex::filesystem::GetExecutableFolder();
+ 
++  // Read <exe>.toml first: the path settings below (game_data_root, user_data_root, cache_root, ...)
++  // are read before the config is loaded further down, so set in the config they had no effect. It's
++  // loaded again below (with logging set up, so a parse error reaches the log), and from the path
++  // OnConfigurePaths gives, if that's another. The command line still outranks it.
++  if (const auto early_config = exe_dir / (std::string(GetName()) + ".toml");
++      std::filesystem::exists(early_config))
++    rex::cvar::LoadConfig(early_config);
++
+   std::filesystem::path game_dir;
+   std::string game_data_cvar = REXCVAR_GET(game_data_root);
+   if (!game_data_cvar.empty()) {

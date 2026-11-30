@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Launcher and installer
+- **tbc.toml works alongside the launcher** (a player's report). The runtime reads `tbc.toml` next to `tbc.exe` at start, and the debug menu saves its changes there, but the launcher passed its settings on the command line, which outranks the file: so hand edits and debug-menu changes to anything the launcher sets (resolution, frame rate, VSync, key binds...) were overridden at every start. The launcher now writes its settings into `tbc.toml` instead (only the renderer choice stays on the command line), and the most recent change wins: a setting changed in `tbc.toml` since the launcher last wrote it is kept until it's changed again in the launcher (the status line says which). Settings the launcher doesn't have (such as `audio_maxqframes`) and everything else in the file are left as they are. SDK patch 0017 also makes the folder settings in `tbc.toml` work (`user_data_root`, `cache_root` and the others were read before the file was loaded); bundled SDK `tbc19`.
+
 ## 0.3.7 (2026-11-29)
 
 SMAA anti-aliasing, a faster native renderer (from the 007 port), shaders built at the first start instead of during play, the depth-of-field dot grid fixed, VSync on the native renderer, and a Linux launcher build. Xenos is removed. Needs a reinstall (**Reinstall now** in the launcher): the game code and the bundled SDK (`tbc18`) changed.

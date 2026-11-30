@@ -54,7 +54,9 @@ else()
     add_executable(tbc ${TBC_SOURCES})
 endif()
 
-rexglue_setup_target(tbc GPU_PLUGINS xenos)
+# No GPU plugin staged by the SDK: the game uses only the native renderer, copied beside tbc.exe below
+# (the SDK is built without its Xenos plugin, tools\sdk-patches\0018).
+rexglue_setup_target(tbc)
 target_compile_definitions(tbc PRIVATE TBC_VERSION="${TBC_RELEASE}")
 
 # AMD FidelityFX runtime (FSR / CAS output filters). Only present when the SDK was built with

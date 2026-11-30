@@ -1,0 +1,90 @@
+Subject: REXGLUE_BUILD_XENOS: leave the Xenos GPU plugin out; codegen tool from RelWithDebInfo too
+
+Option (default ON). OFF: rexgpu-xenos is not built, installed or exported, for a game that only
+uses another GPU plugin (tbc: the native renderer, native-plugin/). The native renderer compiles the
+SDK graphics sources it needs into itself, so it does not depend on the xenos target.
+
+The rexglue codegen tool is installed from RelWithDebInfo as well as Release, and the package maps each
+consumer configuration to whichever of the two is installed, so an SDK built and installed in
+RelWithDebInfo only (tbc: tools/build_sdk.bat) still has a working rex::rexglue.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fdd7425..b308fa7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -261,7 +261,12 @@ add_subdirectory(src/filesystem)
+ add_subdirectory(src/ui)
+ add_subdirectory(src/input)
+ add_subdirectory(src/audio)
+-add_subdirectory(src/graphics)
++# The Xenos GPU emulation plugin (rexgpu-xenos). A game that only uses another plugin (tbc: the native
++# renderer) can leave it out: it isn't built, installed or exported.
++option(REXGLUE_BUILD_XENOS "Build the rexgpu-xenos GPU emulation plugin" ON)
++if(REXGLUE_BUILD_XENOS)
++    add_subdirectory(src/graphics)
++endif()
+ add_subdirectory(src/system)
+ add_subdirectory(src/kernel)
+ add_subdirectory(src/codegen)
+diff --git a/cmake/rexglueConfig.cmake.in b/cmake/rexglueConfig.cmake.in
+index ff7f132..3045002 100644
+--- a/cmake/rexglueConfig.cmake.in
++++ b/cmake/rexglueConfig.cmake.in
+@@ -38,12 +38,13 @@ endif()
+ 
+ include("${CMAKE_CURRENT_LIST_DIR}/rexglueTargets.cmake")
+ 
+-# Only Release rexglue is installed, so every consumer config has to reach it.
++# rexglue is installed from Release, and from RelWithDebInfo (an SDK installed in that configuration only):
++# every consumer config has to reach whichever is there.
+ if(TARGET rex::rexglue)
+     set_target_properties(rex::rexglue PROPERTIES
+-        MAP_IMPORTED_CONFIG_DEBUG Release
+-        MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release
+-        MAP_IMPORTED_CONFIG_MINSIZEREL Release)
++        MAP_IMPORTED_CONFIG_DEBUG "Release;RelWithDebInfo"
++        MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release"
++        MAP_IMPORTED_CONFIG_MINSIZEREL "Release;RelWithDebInfo")
+ endif()
+ 
+ if(TARGET rex::runtime AND NOT TARGET rex::system)
+diff --git a/cmake/rexglue_export_targets.cmake b/cmake/rexglue_export_targets.cmake
+index 2d40e1f..ef4ffab 100644
+--- a/cmake/rexglue_export_targets.cmake
++++ b/cmake/rexglue_export_targets.cmake
+@@ -8,12 +8,15 @@ set_target_properties(rexcodegen PROPERTIES EXPORT_NAME codegen)
+ 
+ set(REXGLUE_INSTALL_TARGETS
+     rexruntime
+-    rexgpu-xenos
+     disruptorplus renderdoc simde tomlplusplus
+     aes128 mspack o1heap disasm xxhash
+     libavcodec libavutil
+ )
+ 
++if(REXGLUE_BUILD_XENOS)
++    list(APPEND REXGLUE_INSTALL_TARGETS rexgpu-xenos)
++endif()
++
+ if(REXGLUE_USE_VULKAN)
+     list(APPEND REXGLUE_INSTALL_TARGETS
+         SPIRV glslang MachineIndependent GenericCodeGen OSDependent OGLCompiler  # glslang
+diff --git a/cmake/rexglue_install.cmake b/cmake/rexglue_install.cmake
+index a003313..a600b24 100644
+--- a/cmake/rexglue_install.cmake
++++ b/cmake/rexglue_install.cmake
+@@ -10,11 +10,12 @@ install(TARGETS ${REXGLUE_INSTALL_TARGETS}
+     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+ )
+ 
+-# A Debug codegen tool runs an order of magnitude slower, so only Release ships.
++# A Debug codegen tool runs an order of magnitude slower, so only optimised builds ship it (RelWithDebInfo
++# too, for an SDK built and installed in that configuration only).
+ install(TARGETS rexglue
+     EXPORT rexglueTargets
+     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+-    CONFIGURATIONS Release
++    CONFIGURATIONS Release RelWithDebInfo
+ )
+ 
+ if(REXGLUE_INSTALL_FIDELITYFX_TARGETS)

@@ -48,12 +48,12 @@ for f in "$REPO"/tools/sdk-patches/*.patch; do
   echo "$(basename "$f") applied"
 done
 
-echo "=== 4/4 Building and installing (RelWithDebInfo and Release)"
+echo "=== 4/4 Building and installing (RelWithDebInfo)"
 cd "$SDK"
-cmake --preset linux-amd64 -DREXGLUE_USE_VULKAN=ON -DREXGLUE_EXTRA_GPU_PLUGINS="$REPO/native-plugin" \
+cmake --preset linux-amd64 -DREXGLUE_USE_VULKAN=ON -DREXGLUE_BUILD_XENOS=OFF -DREXGLUE_EXTRA_GPU_PLUGINS="$REPO/native-plugin" \
   -DTBC_SKULL_DIR="$SKULL" -DTBC_N1FFI_LIBRARY=
+rm -rf out/install/linux-amd64  # a fresh install folder: nothing from earlier builds in the bundle
 cmake --build out/build/linux-amd64 --config RelWithDebInfo --target install --parallel
-cmake --build out/build/linux-amd64 --config Release --target install --parallel
 
 OUT=$REPO/installer/payload-linux
 mkdir -p "$OUT"
@@ -61,7 +61,9 @@ python3 - "$SDK/out/install/linux-amd64" "$OUT/$BUNDLE" <<'PY'
 import os, sys, zipfile
 src, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-    for d, _, files in os.walk(src):
+    for d, dirs, files in os.walk(src):
+        if os.path.relpath(d, src) == "share":
+            dirs[:] = [x for x in dirs if x != "vulkan"]  # the Vulkan registry: reference data nothing reads
         for f in files:
             p = os.path.join(d, f)
             z.write(p, os.path.relpath(p, src))  # keeps the Unix permissions (bin/rexglue stays executable)

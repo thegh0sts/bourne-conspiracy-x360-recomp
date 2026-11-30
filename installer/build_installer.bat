@@ -18,7 +18,7 @@ set "SDK_FOLDER=%~1"
 if "%SDK_FOLDER%"=="" if exist "C:\rexglue-src\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=C:\rexglue-src\rexglue-sdk\out\install\win-amd64"
 rem Name of the bundled SDK: bump the suffix whenever the SDK build changes, so existing
 rem installs replace their SDK on the next install or repair.
-set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc19-win-amd64.zip"
+set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc21-win-amd64.zip"
 
 echo Collecting project files into payload\project ...
 if exist payload rmdir /s /q payload
@@ -62,7 +62,8 @@ if defined SDK_ZIP (
   )
   echo Packing the SDK from %SDK_FOLDER% ...
   mkdir payload\sdk
-  python -c "import os,sys,zipfile; src=sys.argv[1]; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f), os.path.relpath(os.path.join(d,f),src)) for d,_,fs in os.walk(src) for f in fs]; z.close()" "%SDK_FOLDER%" "payload\sdk\%SDK_BUNDLE%" || goto :fail
+  rem Without share\vulkan (the Vulkan registry: reference data nothing reads at build or run time).
+  python -c "import os,sys,zipfile; src=sys.argv[1]; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f), os.path.relpath(os.path.join(d,f),src)) for d,_,fs in os.walk(src) if not os.path.relpath(d,src).replace(os.sep,'/').startswith('share/vulkan') for f in fs]; z.close()" "%SDK_FOLDER%" "payload\sdk\%SDK_BUNDLE%" || goto :fail
 )
 
 echo Installing PyInstaller (first time only) ...

@@ -379,6 +379,17 @@ def open_source(path: Path):
     return XisoReader(path)
 
 
+def sdk_codegen(sdk: Path):
+    """The SDK's code generator: bin\\rexglue.exe from a Release build (bundles up to tbc19, the stock SDK), or
+    bin\\rexgluerd.exe from the RelWithDebInfo-only builds (tbc20 on; tools\\sdk-patches\\0018). None if neither."""
+    ext = ".exe" if IS_WINDOWS else ""
+    for name in ("rexglue", "rexgluerd"):
+        exe = sdk / "bin" / (name + ext)
+        if exe.is_file():
+            return exe
+    return None
+
+
 def xex_title_id(path: Path) -> int:
     with open(path, "rb") as f:
         head = f.read(0x8000)
@@ -732,7 +743,9 @@ class Installer:
             # (the stock download, or an older bundle) is replaced; the marker file says which.
             marker = self.sdk_dir / ".tbc-sdk"
             current = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
-            if root and current == bundled.name:
+            # Also unpacked again when its code generator is missing (an interrupted unpack, or a bundle built
+            # without it, as a test build of tbc20 was).
+            if root and current == bundled.name and sdk_codegen(root):
                 self.log(f"ReXGlue SDK already present: {root} ({bundled.name})")
                 return root
             self.status(tr("Unpacking the ReXGlue SDK..."))
@@ -826,8 +839,8 @@ class Installer:
         base = f'call "{vcvars}" >nul && cd /d "{self.project}" && '
         # Code generation must run before CMake configures: the project only adds the
         # generated sources to the build if generated/default/sources.cmake already exists.
-        rexglue = sdk / "bin" / "rexglue.exe"
-        if not rexglue.exists():
+        rexglue = sdk_codegen(sdk)
+        if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
         self.ui.put(("progress", 0.49))
@@ -915,8 +928,8 @@ class Installer:
 
     def build_linux(self, engine, sdk: Path):
         prefix = str(sdk.resolve())
-        rexglue = sdk / "bin" / "rexglue"
-        if not rexglue.exists():
+        rexglue = sdk_codegen(sdk)
+        if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         q = shlex.quote
         self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))

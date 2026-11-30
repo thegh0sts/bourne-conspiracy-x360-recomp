@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.8 (2026-11-30)
+
+Fixes from a player's report: `tbc.toml` and the debug menu's settings now stick, installing from an extracted game folder as well as from the ISO, a fresh log for each session, and a smaller renderer bundle without the Xenos plugin. Needs a reinstall (**Reinstall now** in the launcher): the bundled SDK (`tbc21`) changed.
 
 ### Launcher and installer
 - **Smaller renderer bundle; Xenos gone from the SDK too** (a player's report). The SDK is now built without its Xenos GPU plugin (SDK patch 0018, `REXGLUE_BUILD_XENOS`), which the game hasn't loaded since 0.3.7, and its settings (`texture_cache_memory_limit_*`, `primitive_processor_cache_min_indices`, `render_target_path_d3d12`...) did nothing with the native renderer. Only the RelWithDebInfo build the game uses is built and packed (the Release copies were unused), and the Vulkan registry (reference data) is left out. Bundled SDK `tbc21`.

@@ -54,20 +54,38 @@ else()
     add_executable(tbc ${TBC_SOURCES})
 endif()
 
+# AMD FidelityFX runtime DLL (amd_fidelityfx_dx12*.dll, 5 MB). With SDK patch 0020 the runtime
+# delay-loads it and only present_effect=fsr2/fsr3 (not offered by the launcher) would use it, falling
+# back to fsr without it; fsr and cas are the SDK's own shaders. So it's left out of the game folder,
+# and copies left there by earlier builds are removed (GitHub issue 24). An older SDK imports it at
+# start-up: then it's still copied. The stock SDK download doesn't have it at all.
+file(STRINGS "${rexglue_DIR}/rexglue_helpers.cmake" TBC_FFX_OPTIONAL REGEX "REXGLUE_COPY_FIDELITYFX")
+if(TBC_FFX_OPTIONAL)
+    set(REXGLUE_COPY_FIDELITYFX OFF)
+endif()
+
 # No GPU plugin staged by the SDK: the game uses only the native renderer, copied beside tbc.exe below
 # (the SDK is built without its Xenos plugin, tools\sdk-patches\0018).
 rexglue_setup_target(tbc)
 target_compile_definitions(tbc PRIVATE TBC_VERSION="${TBC_RELEASE}")
 
-# AMD FidelityFX runtime (FSR / CAS output filters). Only present when the SDK was built with
-# REXGLUE_ENABLE_FIDELITYFX (tools/build_sdk.bat); the runtime DLL needs it next to tbc.exe.
-# The stock SDK download doesn't have it, and then there's nothing to copy.
-get_filename_component(TBC_SDK_BIN "${rexglue_DIR}/../../../bin" ABSOLUTE)
-file(GLOB TBC_FFX_DLLS "${TBC_SDK_BIN}/amd_fidelityfx_dx12*.dll")
-if(TBC_FFX_DLLS)
+if(WIN32 AND TBC_FFX_OPTIONAL)
+    # Leftovers of earlier builds in the game folder: the FidelityFX DLLs, and the Xenos plugin (0.3.8).
     add_custom_command(TARGET tbc POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TBC_FFX_DLLS} $<TARGET_FILE_DIR:tbc>
-        COMMENT "Copying FidelityFX runtime")
+        COMMAND ${CMAKE_COMMAND} -E rm -f
+            $<TARGET_FILE_DIR:tbc>/amd_fidelityfx_dx12.dll
+            $<TARGET_FILE_DIR:tbc>/amd_fidelityfx_dx12drel.dll
+            $<TARGET_FILE_DIR:tbc>/rexgpu-xenos.dll
+            $<TARGET_FILE_DIR:tbc>/rexgpu-xenosrd.dll
+        COMMENT "Removing unused DLLs from earlier builds")
+elseif(WIN32)
+    get_filename_component(TBC_SDK_BIN "${rexglue_DIR}/../../../bin" ABSOLUTE)
+    file(GLOB TBC_FFX_DLLS "${TBC_SDK_BIN}/amd_fidelityfx_dx12*.dll")
+    if(TBC_FFX_DLLS)
+        add_custom_command(TARGET tbc POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TBC_FFX_DLLS} $<TARGET_FILE_DIR:tbc>
+            COMMENT "Copying FidelityFX runtime")
+    endif()
 endif()
 
 # Skullburglar's native renderer plugin (--gpu_plugin=native), when the SDK was built with it

@@ -1,0 +1,130 @@
+From: thegh0sts
+Subject: FidelityFX runtime delay-loaded; games may leave it out
+
+rexruntime imported the FidelityFX runtime DLL (amd_fidelityfx_dx12drel.dll, 5 MB), so every game
+needed it next to the exe, though only present_effect=fsr2/fsr3 (the experimental temporal upscaler)
+ever calls it, and the D3D12 build of it is no use with the Vulkan renderer (GitHub issue 24). Now:
+- rexruntime delay-loads it, as the rexglue tool already did;
+- fsr2/fsr3 check the DLL loads first and use spatial FSR (fsr) when it does not, instead of a crash
+  at the first call;
+- rexglue_setup_target copies it next to the exe unless the game sets REXGLUE_COPY_FIDELITYFX OFF.
+fsr (EASU/RCAS) and cas are the SDK's own shaders and never needed the DLL.
+
+diff --git a/cmake/rexglue_helpers.cmake b/cmake/rexglue_helpers.cmake
+index 41e6dce..3f62e01 100644
+--- a/cmake/rexglue_helpers.cmake
++++ b/cmake/rexglue_helpers.cmake
+@@ -127,7 +127,12 @@ function(rexglue_configure_target target_name)
+         endforeach()
+     endif()
+ 
+-    if(WIN32)
++    # The runtime delay-loads the FidelityFX DLLs (only present_effect=fsr2/fsr3 needs them), so a
++    # game can leave them out: set(REXGLUE_COPY_FIDELITYFX OFF) before rexglue_setup_target.
++    if(NOT DEFINED REXGLUE_COPY_FIDELITYFX)
++        set(REXGLUE_COPY_FIDELITYFX ON)
++    endif()
++    if(WIN32 AND REXGLUE_COPY_FIDELITYFX)
+         # FidelityFX is linked PRIVATE by rexui (to avoid propagating DLL
+         # requirements to tool-mode targets), so copy its DLLs explicitly.
+         foreach(_fx amd_fidelityfx_vk amd_fidelityfx_dx12)
+diff --git a/src/system/CMakeLists.txt b/src/system/CMakeLists.txt
+index 05979a3..9b0604b 100644
+--- a/src/system/CMakeLists.txt
++++ b/src/system/CMakeLists.txt
+@@ -80,6 +80,23 @@ target_include_directories(rexruntime PRIVATE
+     ${REXGLUE_ROOT}/thirdparty
+ )
+ 
++# The FidelityFX runtime DLL is only needed for present_effect=fsr2/fsr3 (the temporal upscaler; the
++# presenter falls back to spatial FSR when it can't be loaded). Delay-loaded, as for the rexglue tool,
++# so a game can ship without it (5 MB, and the D3D12 one is useless next to the Vulkan renderer).
++if(WIN32)
++    if(TARGET amd_fidelityfx_vk)
++        target_link_options(rexruntime PRIVATE
++            "LINKER:/DELAYLOAD:$<TARGET_FILE_NAME:amd_fidelityfx_vk>")
++    endif()
++    if(TARGET amd_fidelityfx_dx12)
++        target_link_options(rexruntime PRIVATE
++            "LINKER:/DELAYLOAD:$<TARGET_FILE_NAME:amd_fidelityfx_dx12>")
++    endif()
++    if(TARGET amd_fidelityfx_vk OR TARGET amd_fidelityfx_dx12)
++        target_link_libraries(rexruntime PRIVATE delayimp)
++    endif()
++endif()
++
+ target_link_libraries(rexruntime
+     PUBLIC
+         simde
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 5bd3dc5..8ea32c8 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -135,6 +135,14 @@ if(TARGET amd_fidelityfx_dx12)
+ endif()
+ if(REXUI_HAS_FIDELITYFX_RUNTIME)
+     target_compile_definitions(rexui PRIVATE REX_HAS_FIDELITYFX_RUNTIME=1)
++    # The DLL the temporal upscaler needs (delay-loaded by rexruntime): checked before using it.
++    if(TARGET amd_fidelityfx_dx12)
++        target_compile_definitions(rexui PRIVATE
++            "REX_FIDELITYFX_RUNTIME_DLL=\"$<TARGET_FILE_NAME:amd_fidelityfx_dx12>\"")
++    elseif(TARGET amd_fidelityfx_vk)
++        target_compile_definitions(rexui PRIVATE
++            "REX_FIDELITYFX_RUNTIME_DLL=\"$<TARGET_FILE_NAME:amd_fidelityfx_vk>\"")
++    endif()
+ endif()
+ 
+ if(REXGLUE_USE_VULKAN)
+diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
+index 64a0f44..a715f65 100644
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -24,6 +24,7 @@
+ #include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/platform.h>
++#include <rex/platform/dynlib.h>
+ #include <rex/ui/presenter.h>
+ #include <rex/ui/window.h>
+ 
+@@ -128,6 +129,25 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
+ namespace {
+ using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
+ 
++// Whether the FidelityFX runtime DLL, which rexruntime delay-loads, is there: without it the first
++// call into it would end the process. Only fsr2/fsr3 (the temporal upscaler) call it.
++bool FidelityFxRuntimeAvailable() {
++#if REX_PLATFORM_WIN32 && defined(REX_FIDELITYFX_RUNTIME_DLL)
++  static const bool available = [] {
++    rex::platform::DynamicLibrary library;
++    const bool loaded = library.Load(REX_FIDELITYFX_RUNTIME_DLL);
++    if (!loaded) {
++      REXLOG_WARN("{} not found: present_effect=fsr2/fsr3 uses spatial FSR (fsr)",
++                  REX_FIDELITYFX_RUNTIME_DLL);
++    }
++    return loaded;
++  }();
++  return available;
++#else
++  return true;
++#endif
++}
++
+ GuestOutputPaintConfig::Effect ParsePresentEffect(const std::string& effect_name) {
+   std::string lowered = effect_name;
+   std::transform(lowered.begin(), lowered.end(), lowered.begin(),
+@@ -140,10 +160,12 @@ GuestOutputPaintConfig::Effect ParsePresentEffect(const std::string& effect_name
+     return GuestOutputPaintConfig::Effect::kFsr;
+   }
+   if (lowered == "fsr2") {
+-    return GuestOutputPaintConfig::Effect::kFsr2;
++    return FidelityFxRuntimeAvailable() ? GuestOutputPaintConfig::Effect::kFsr2
++                                        : GuestOutputPaintConfig::Effect::kFsr;
+   }
+   if (lowered == "fsr3") {
+-    return GuestOutputPaintConfig::Effect::kFsr3;
++    return FidelityFxRuntimeAvailable() ? GuestOutputPaintConfig::Effect::kFsr3
++                                        : GuestOutputPaintConfig::Effect::kFsr;
+   }
+ #endif
+   return GuestOutputPaintConfig::Effect::kBilinear;

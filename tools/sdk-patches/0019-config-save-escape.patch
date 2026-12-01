@@ -1,0 +1,96 @@
+From: thegh0sts
+Subject: Settings saved from the debug menu: strings escaped, per-run values left out
+
+The debug menu's "Save to config" wrote string settings between quotes as they were, so a Windows path
+(log_file, game_data_root: the launcher passes both on the command line) became "D:\The_Bourne...":
+invalid TOML escapes, so at the next start the whole tbc.toml failed to parse and every setting in it
+was ignored (keyboard and mouse, the debug menu's own changes, fullscreen). Strings are now escaped,
+and values from the command line or the environment, which apply to the one run, are not saved.
+
+diff --git a/src/core/cvar.cpp b/src/core/cvar.cpp
+index 83ab117..d071245 100644
+--- a/src/core/cvar.cpp
++++ b/src/core/cvar.cpp
+@@ -10,6 +10,7 @@
+ #include <atomic>
+ #include <cctype>
+ #include <charconv>
++#include <cstdio>
+ #include <filesystem>
+ #include <fstream>
+ #include <mutex>
+@@ -536,16 +537,53 @@ std::vector<std::string> ListModifiedFlags() {
+   return result;
+ }
+ 
++// A string as a TOML basic string. Windows paths (log_file, game_data_root) were written as they
++// are: "D:\Games\..." has invalid escapes (\G), so the whole file failed to parse at the next start
++// and every setting in it was ignored.
++static std::string TomlQuote(const std::string& value) {
++  std::string out = "\"";
++  for (char c : value) {
++    switch (c) {
++      case '\\': out += "\\\\"; break;
++      case '"': out += "\\\""; break;
++      case '\n': out += "\\n"; break;
++      case '\r': out += "\\r"; break;
++      case '\t': out += "\\t"; break;
++      default:
++        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) {
++          char buf[8];
++          std::snprintf(buf, sizeof(buf), "\\u%04X", static_cast<unsigned>(static_cast<unsigned char>(c)));
++          out += buf;
++        } else {
++          out += c;
++        }
++    }
++  }
++  return out + "\"";
++}
++
++// Saved: changed from the default in the config file or at runtime (the settings UI). Not saved:
++// values from the command line or the environment, which apply to the one run they were given for
++// (a launcher passes --game_data_root and --log_file every time).
++static bool SavedInConfig(const FlagEntry& entry) {
++  return entry.source != Source::kCommandLine && entry.source != Source::kEnvironment &&
++         entry.getter() != entry.default_value;
++}
++
++static void AppendToml(std::string& result, const FlagEntry& entry) {
++  if (entry.type == FlagType::String) {
++    result += entry.name + " = " + TomlQuote(entry.getter()) + "\n";
++  } else {
++    result += entry.name + " = " + entry.getter() + "\n";
++  }
++}
++
+ std::string SerializeToTOML() {
+   std::lock_guard lock(GetRegistryMutex());
+   std::string result;
+   for (const auto& entry : GetRegistryStorage()) {
+-    if (entry.getter() != entry.default_value) {
+-      if (entry.type == FlagType::String) {
+-        result += entry.name + " = \"" + entry.getter() + "\"\n";
+-      } else {
+-        result += entry.name + " = " + entry.getter() + "\n";
+-      }
++    if (SavedInConfig(entry)) {
++      AppendToml(result, entry);
+     }
+   }
+   return result;
+@@ -555,12 +593,8 @@ std::string SerializeToTOML(std::string_view category) {
+   std::lock_guard lock(GetRegistryMutex());
+   std::string result;
+   for (const auto& entry : GetRegistryStorage()) {
+-    if (entry.category == category && entry.getter() != entry.default_value) {
+-      if (entry.type == FlagType::String) {
+-        result += entry.name + " = \"" + entry.getter() + "\"\n";
+-      } else {
+-        result += entry.name + " = " + entry.getter() + "\n";
+-      }
++    if (entry.category == category && SavedInConfig(entry)) {
++      AppendToml(result, entry);
+     }
+   }
+   return result;

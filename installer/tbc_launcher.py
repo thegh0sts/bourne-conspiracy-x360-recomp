@@ -1200,6 +1200,27 @@ def _toml_value(text: str):
         return None
 
 
+# A TOML basic string's escapes, matched in order: group 1 is a backslash starting none of them (\T in D:\The_...).
+_TOML_ESCAPE = re.compile(r'\\(?:[btnfr"\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})|(\\)')
+
+
+def repair_toml_line(line: str):
+    """A top-level `name = "..."` line with invalid escapes, rewritten with the string escaped, or None if the line
+    is fine. Up to 0.3.8 the game's debug menu saved Windows paths unescaped (log_file = "D:\\Games\\...", SDK patch
+    0019 fixes that), so the whole tbc.toml failed to parse and the game ignored every setting in it (keyboard and
+    mouse, the debug menu's own changes, windowed mode: GitHub issue 24)."""
+    line_match = _TOML_LINE.match(line)
+    if not line_match or line.lstrip().startswith("#"):
+        return None
+    text = line_match.group(2)
+    if len(text) < 2 or not text.startswith('"') or text.startswith('"""'):
+        return None
+    end = text.rfind('"')
+    if end <= 0 or not any(m.group(1) for m in _TOML_ESCAPE.finditer(text[1:end])):
+        return None
+    return f"{line_match.group(1)} = {toml_literal(text[1:end])}" + (" " + text[end + 1:].strip() if text[end + 1:].strip() else "")
+
+
 def sync_game_toml(path: Path, wanted: dict, state: dict):
     """Put the launcher's settings into tbc.toml, the runtime's settings file next to tbc.exe, which it reads at
     start and its debug menu saves to. The most recent change wins:
@@ -1220,6 +1241,10 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
     except FileNotFoundError:
         lines = []
     table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    for i in range(len(lines)):  # tables too: one bad line anywhere fails the whole file
+        fixed = repair_toml_line(lines[i])
+        if fixed is not None:
+            lines[i] = fixed
     found = {}
     for i in range(table):
         m = _TOML_LINE.match(lines[i])

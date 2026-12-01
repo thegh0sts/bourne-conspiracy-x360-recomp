@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a player's report (GitHub issue 24). Needs a reinstall: the bundled SDK (`tbc22`) changed.
+
+### Launcher and installer
+- **Settings saved from the debug menu no longer break `tbc.toml`.** The debug menu's **Save to config** wrote text settings without escaping them, so Windows paths (`log_file`, `game_data_root`, which the launcher passes at every start) came out as `"D:\The_Bourne..."`: invalid in TOML, so at the next start the game failed to read the whole file and ignored every setting in it. That looked like several bugs: keyboard and mouse ticked in the launcher doing nothing, the debug menu's changes not sticking (`audio_maxqframes` back at 8), and the game starting full screen with windowed mode chosen. Deleting `tbc.toml` worked around it. SDK patch 0019 escapes text settings when saving and no longer saves values given on the command line or in the environment (they apply to one run). The launcher repairs a `tbc.toml` already broken this way before each start, so nothing needs deleting.
+- **No more log flood on PCs with fewer than 6 logical processors.** The runtime logged "Too few processor cores - scheduling will be wonky" each time the game moved a thread to another of its emulated cores: about 10 MB of `game.log` in 15 seconds. It's now logged once (Skullburglar's SDK patch 0031). Bundled SDK `tbc22`.
+- **No more FidelityFX DLL in the game folder** (5 MB). The runtime loaded `amd_fidelityfx_dx12drel.dll` at start-up, though only the experimental `present_effect = "fsr2"` / `"fsr3"` (not in the launcher) ever calls it, and its D3D12 build is no use with the Vulkan renderer; the launcher's FSR and CAS are the runtime's own shaders. It's now loaded only if needed (SDK patch 0020: fsr2/fsr3 fall back to FSR when it's missing), so the build leaves it out, and removes it and the old Xenos plugin DLL left in the game folder by earlier versions.
+
 ## 0.3.8 (2026-11-30)
 
 Fixes from a player's report: `tbc.toml` and the debug menu's settings now stick, installing from an extracted game folder as well as from the ISO, a fresh log for each session, and a smaller renderer bundle without the Xenos plugin. Needs a reinstall (**Reinstall now** in the launcher): the bundled SDK (`tbc21`) changed.

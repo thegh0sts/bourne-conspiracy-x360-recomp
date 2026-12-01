@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.9 (2026-12-01)
 
 Fixes from a player's report (GitHub issue 24). Needs a reinstall: the bundled SDK (`tbc22`) changed.
 

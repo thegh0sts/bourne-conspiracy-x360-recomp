@@ -60,7 +60,7 @@ FPS_COUNTER = ["Off", "FPS", "Detailed (GPU, CPU, memory)"]
 LANGUAGES = {"English": 1, "German": 3, "French": 4, "Spanish": 5, "Italian": 6}
 
 # The settings screen's tabs, top to bottom.
-TABS = ("Game files", "Display", "Graphics", "Camera", "Controls", "Saves", "Achievements", "Credits")
+TABS = ("Game files", "Display", "Graphics", "Audio", "Camera", "Controls", "Saves", "Achievements", "Credits")
 
 # The renderer (--gpu_plugin native): Skullburglar's Vulkan renderer (native-plugin/, from
 # github.com/nlwstein/skullburglar, BSD 3-Clause). It translates the game's GPU commands into
@@ -90,6 +90,11 @@ RES_SIZE = {"1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160),
 # includes the ones before it. Auto (the default) picks by the PC's logical processors, since the game keeps several
 # busy itself: 4 with 12 or more, 3 with 8, 2 with 4, else 1 (007's rule).
 RENDER_THREADS = ["Auto", "1 (original)", "2", "3", "4"]
+# Audio buffer: how many of the game's audio frames (256 samples, 5.3 ms) the runtime queues ahead of the sound
+# device (audio_maxqframes, 4-64; the runtime's default 8). More rides out CPU hitches that otherwise run the queue
+# dry (crackling, gaps: "SDLCallback: no frames queued" in the log), at the cost of a little delay.
+AUDIO_BUFFER = ["Normal", "Large", "Largest"]
+AUDIO_FRAMES = {"Normal": 8, "Large": 16, "Largest": 32}
 
 
 def auto_render_threads():
@@ -365,6 +370,7 @@ DEFAULTS = {
     "texture_filtering": "Anisotropic 16x",
     # The native renderer records its Vulkan commands on a second thread (renderer patch 0022).
     "render_threads": "Auto",
+    "audio_buffer": "Normal",
     "fps": "30 (original)",
     "motion_blur": True,
     "depth_of_field": True,  # depth of field and bloom: one setting (UE3 draws them in one pass)
@@ -1011,6 +1017,56 @@ def list_saves(root: Path):
     return sorted(saves, key=lambda s: s["modified"], reverse=True)
 
 
+# The campaign's missions by the map their checkpoint save names (its first string: "mar_dok_base_m" -> mar_dok), in
+# campaign order. Their names are the "Completed <mission>" achievements', whose ids are the same numbers (1-11), so
+# the launcher shows them in any language from the achievement list; these are the English ones for before it exists.
+MISSIONS = {"mar_st": 1, "mar_dok": 2, "mar_wom": 3, "zur_air": 4, "zur_ame": 5, "lit_uni": 6, "par_apt": 7,
+            "par_car": 8, "par_dar": 9, "frm_hse": 10, "par_tre": 11}
+MISSION_NAMES = {1: "Dangerous Beginning", 2: "Shipyard Infiltration", 3: "Assassinate Wombosi",
+                 4: "Eliminate Divandelen", 5: "Escape the Embassy", 6: "Silence Rurik", 7: "Castel Fight",
+                 8: "Paris Chase", 9: "Disarm Renard", 10: "Survive the Professor", 11: "Treadstone Safehouse"}
+# The launcher's language as the game's language ids (XLanguage), for the achievement list's names.
+XLANGUAGE = {"en": 1, "de": 3, "fr": 4, "es": 5, "it": 6}
+
+
+def read_checkpoint(folder: Path):
+    """The mission number of a checkpoint save (default_checkpoint.sav): the engine writes a version (big-endian
+    1), then strings as a big-endian length (with the NUL) and the bytes, the first being the map
+    (mar_dok_base_m). None for a file that isn't one."""
+    files = [folder / folder.name] + sorted(f for f in folder.iterdir() if f.is_file()) if folder.is_dir() else []
+    for f in files:
+        try:
+            data = f.read_bytes()[:256]
+        except OSError:
+            continue
+        if len(data) < 9 or int.from_bytes(data[4:8], "big") not in range(2, 128):
+            continue
+        n = int.from_bytes(data[4:8], "big")
+        name = data[8:8 + n].split(b"\0", 1)[0].decode("ascii", errors="ignore").lower()
+        mission = MISSIONS.get("_".join(name.split("_")[:2]))
+        if mission:
+            return mission
+    return None
+
+
+def mission_name(info, mission: int) -> str:
+    """A mission's name in the launcher's language, from the achievement list (English without it)."""
+    folder = user_data_dir(info) / "achievements"
+    try:
+        lists = sorted(folder.glob("*-list.json")) if folder.is_dir() else []
+        if lists:
+            data = json.loads(lists[0].read_text(encoding="utf-8"))
+            for a in data.get("achievements", []):
+                if int(a.get("id", 0)) == mission:
+                    names = a.get("names") or {}
+                    name = names.get(str(XLANGUAGE.get(launcher_text.language(), 1))) or names.get("1")
+                    if name:
+                        return name
+    except (OSError, ValueError, TypeError):
+        pass
+    return MISSION_NAMES.get(mission, "")
+
+
 def load_achievements(info, language=1):
     """The game's achievements (achievement_list.cpp writes the list on every start) with their unlock times
     (the runtime's <title id>.toml: [unlocked.<id>] filetime = <FILETIME>), or None before the first start.
@@ -1131,6 +1187,7 @@ def game_cvars(s, screen=None) -> dict:
     c["vibration"] = strength > 0
     c["user_language"] = LANGUAGES.get(s.get("language"), 1)
     c["brightness"] = int(s.get("brightness", 100)) / 100  # the native renderer's last pass
+    c["audio_maxqframes"] = AUDIO_FRAMES.get(s.get("audio_buffer"), 8)
     kbm = bool(s.get("kbm"))
     # Fight prompts show light / heavy attack on RT / LT (R2 / L2) instead of X / Y (keyboard_prompts.cpp), to
     # match the trigger bindings written to Xe-BourneInput.ini.
@@ -1690,9 +1747,6 @@ class SettingsView(tk.Frame):
                  ).pack(side="right", anchor="s", padx=(16, 6), pady=(0, 2))
         tk.Label(head, text=tr("Launcher {version}", version=VERSION), font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="right", anchor="s", pady=(0, 2))
-        if launcher_text.language() != "en":
-            tk.Label(self, text=tr("Translated by AI, not yet checked by native speakers."), font=("Segoe UI", 8),
-                     fg=DIM, bg=BG).pack(anchor="e", padx=28)
         # Filled in by the update check, if a newer release is out.
         self.update_line = tk.Frame(self, bg=BG)
         self.update_line.pack(fill="x", padx=28)
@@ -1744,9 +1798,6 @@ class SettingsView(tk.Frame):
         note(box, 5, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
                      "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
         self._subheading(box, 6, "Game")
-        self._choice(box, 7, "language", "Game language", list(LANGUAGES))
-        note(box, 8, "The game's voices, subtitles and text, all in this language (each language has only its own "
-                     "voices and subtitles). The achievement names follow it too.")
         setting_name(box, 9, "Shader cache")
         note(box, 10, "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows "
                       "glitches after an update, clearing makes the game build them again as it meets them (some "
@@ -1766,9 +1817,6 @@ class SettingsView(tk.Frame):
                      "slower.")
         self.vars["resolution"].trace_add("write", lambda *_: self._display_changed())
         self.vars["screen_ratio"].trace_add("write", lambda *_: self._display_changed())
-        # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
-        # language "Same as game", the whole launcher follows it too.
-        self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
         self._choice(box, 7, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
         note(box, 8, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
                       "sharpens.")
@@ -1802,6 +1850,17 @@ class SettingsView(tk.Frame):
                          "a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on "
                          "a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go "
                          "missing.", n=auto_render_threads()))
+
+        box = self._page("Audio")
+        self._choice(box, 0, "language", "Game language", list(LANGUAGES))
+        note(box, 1, "The game's voices, subtitles and text, all in this language (each language has only its own "
+                     "voices and subtitles). The achievement names follow it too.")
+        # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
+        # language "Same as game", the whole launcher follows it too.
+        self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
+        self._choice(box, 2, "audio_buffer", "Audio buffer", AUDIO_BUFFER)
+        note(box, 3, "Raise if the sound crackles or cuts out: the game gets more time to prepare its sound. Each "
+                     "step adds a little delay (Normal about 40 ms, Large 85 ms, Largest 170 ms).")
 
         box = self._page("Camera")
         self._slider(box, 0, "fov", "Field of view (%)", 80, 140, 5)
@@ -1931,6 +1990,20 @@ class SettingsView(tk.Frame):
                                             "restore the original game."))
         tk.Label(self, textvariable=self.status, font=("Segoe UI", 9), fg=DIM, bg=BG, wraplength=700,
                  justify="left").pack(side="bottom", anchor="w", padx=28)
+        # Where the campaign carries on (user, 1 Dec, as in the 007 port): above the status line, from the newest
+        # checkpoint save. The AI translation note shares its line, at the right (was under the header).
+        self.last_save = tk.StringVar(value="")
+        line = tk.Frame(self, bg=BG)
+        line.pack(side="bottom", fill="x", padx=28)
+        tk.Label(line, textvariable=self.last_save, font=("Segoe UI", 9, "bold"), fg=FG, bg=BG,
+                 justify="left").pack(side="left")
+        if launcher_text.language() != "en":
+            tk.Label(line, text=tr("Translated by AI, not yet checked by native speakers."), font=("Segoe UI", 8),
+                     fg=DIM, bg=BG).pack(side="right")
+        self.refresh_last_save()
+        # Again when the launcher comes back to the front, e.g. after a play session with it left open.
+        top = self.winfo_toplevel()
+        top.bind("<FocusIn>", lambda e: self.refresh_last_save() if e.widget is top else None, add="+")
         body.pack(fill="both", expand=True, padx=28, pady=(14, 4))
         # What's saved, to ask about unsaved changes on quitting (kept through a language switch).
         self.saved = saved if saved is not None else self._snapshot()
@@ -2392,6 +2465,8 @@ class SettingsView(tk.Frame):
         self.saves_tree.delete(*self.saves_tree.get_children())
         self.save_paths = {}
         saves = list_saves(root)
+        if hasattr(self, "last_save"):
+            self.refresh_last_save(saves)
         for i, save in enumerate(saves):
             iid = str(i)
             self.save_paths[iid] = save["path"]
@@ -2403,6 +2478,24 @@ class SettingsView(tk.Frame):
         count = (tr("{n} saved game. ", n=1) if len(saves) == 1 else tr("{n} saved games. ", n=len(saves))) if saves \
             else tr("No saved games yet. ")
         self.saves_label.configure(text=count + where + "\n" + tr("Double-click a save to open its folder."))
+
+    def refresh_last_save(self, saves=None):
+        """The footer's line on where the campaign carries on: the newest checkpoint save's mission."""
+        try:
+            if saves is None:
+                saves = list_saves(user_data_dir(self.info))
+            for save in saves:
+                mission = read_checkpoint(save["path"])
+                if mission:
+                    t = time.localtime(save["modified"])
+                    text = " · ".join((mission_name(self.info, mission),
+                                       tr("Mission {n} of {total}", n=mission, total=len(MISSIONS)),
+                                       self._date(t) + time.strftime("  %H:%M", t)))
+                    self.last_save.set(tr("Last save: {mission}", mission=text))
+                    return
+        except OSError:
+            pass
+        self.last_save.set("")
 
     @staticmethod
     def _date(t):

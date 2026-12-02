@@ -15,6 +15,8 @@ No game code or data ships with this installer.
 Only the Python standard library is used, so it packages with PyInstaller.
 """
 
+import ctypes
+import hashlib
 import json
 import os
 import queue
@@ -514,6 +516,80 @@ def find_sdk_root(folder: Path):
 # The install job (runs on a worker thread)
 # --------------------------------------------------------------------------
 
+def hardware_summary() -> str:
+    """The CPU (name, cores, threads) and RAM, for install.log (and the game logs the same at start): a report from
+    a slow PC then answers that without asking (GitHub issue 24: a 4-thread i5-2550K)."""
+    name, cores, ram = "unknown", 0, 0.0
+    threads = os.cpu_count() or 0
+    try:
+        if IS_WINDOWS:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                name = str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
+            size = ctypes.c_ulong(0)
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetLogicalProcessorInformationEx(0, None, ctypes.byref(size))  # 0: RelationProcessorCore
+            buf = ctypes.create_string_buffer(size.value)
+            if size.value and kernel32.GetLogicalProcessorInformationEx(0, buf, ctypes.byref(size)):
+                offset = 0
+                while offset + 8 <= size.value:
+                    relationship, entry = struct.unpack_from("<II", buf.raw, offset)
+                    if entry == 0:
+                        break
+                    cores += relationship == 0
+                    offset += entry
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong),
+                            ("page_avail", ctypes.c_ulonglong), ("virtual_total", ctypes.c_ulonglong),
+                            ("virtual_avail", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(MemoryStatus)
+            if kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                ram = status.total / 2 ** 30
+        else:
+            pairs, package = set(), ""
+            for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
+                key, _, value = (part.strip() for part in line.partition(":"))
+                if key == "model name" and name == "unknown":
+                    name = value
+                elif key == "physical id":
+                    package = value
+                elif key == "core id":
+                    pairs.add((package, value))
+            cores = len(pairs)
+            ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2 ** 30
+    except Exception:  # only for the log: never stop an install over it
+        pass
+    return f"{name}, {cores or '?'} cores, {threads} threads; RAM {ram:.1f} GB"
+
+
+# The deepest path the Windows build writes under the install location (an object file of the recompiled code),
+# beyond the location itself: CMake warns from 250 characters, and a longer path can fail the build (GitHub issue
+# 24: a location of 125 characters got to 240).
+BUILD_PATH_EXTRA = len(r"\project\out\build\win-amd64-relwithdebinfo\CMakeFiles\tbc_recomp.dir\generated\default"
+                       r"\tbc_recomp.123.cpp.obj")
+MAX_BUILD_PATH = 225  # with some margin: the estimate came to 235 for that location, CMake counted 240
+
+
+def enclosing_install(root: Path):
+    """An earlier install or build folder that `root` would be inside (GitHub issue 24: an install into another
+    install's build folder put the new tbc.exe deep inside it, next to the old one), or None. `root` itself being
+    an install is a reinstall: fine."""
+    parts = [p.lower() for p in root.parts]
+    for i in range(len(parts) - 1):
+        if parts[i] == "out" and parts[i + 1] == "build":
+            return Path(*root.parts[:i])
+    for folder in root.parents:
+        try:
+            if (folder / EXE_NAME).is_file() or ((folder / "install.log").is_file() and (folder / "project").is_dir()):
+                return folder
+        except OSError:
+            continue
+    return None
+
+
 class Installer:
     def __init__(self, iso: Path, root: Path, ui):
         # Missing components (Visual Studio Build Tools, the SDK when it isn't bundled) are always
@@ -800,6 +876,65 @@ class Installer:
         man.write_text(text, encoding="utf-8")
         self.log("Project files copied; manifest points at ../game")
 
+    def sources_digest(self):
+        """The generated source list (generated/default/sources.cmake), or None before the first code generation."""
+        try:
+            return hashlib.sha256((self.project / "generated" / "default" / "sources.cmake").read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def cached_compiler(self):
+        """The C++ compiler the build folder was configured with (CMakeCache.txt), or None if it wasn't yet."""
+        try:
+            text = (self.project / "out" / "build" / PRESET / "CMakeCache.txt").read_text(errors="replace")
+        except OSError:
+            return None
+        m = re.search(r"(?m)^CMAKE_CXX_COMPILER:[A-Z]*=(.*)$", text)
+        return m.group(1).strip() if m else None
+
+    def fresh_flag(self, cxx) -> str:
+        """--fresh only when the build folder was configured with another compiler: its cache would keep that one.
+        Otherwise the build is incremental, so an update recompiles only what it changed (until 0.3.9 every update
+        rebuilt everything: GitHub issue 24)."""
+        cached = self.cached_compiler()
+        if cached and cxx and os.path.normcase(os.path.normpath(cached)) != os.path.normcase(os.path.normpath(cxx)):
+            self.log(f"The build folder was set up with another compiler ({cached}): configuring it from scratch.")
+            return "--fresh "
+        return ""
+
+    def codegen_first(self, command: str):
+        """The code generation before CMake configures, needed only for the first build: the project adds the
+        generated sources to the build only if generated/default/sources.cmake exists. After that the build runs it
+        itself (generated/rexglue.cmake, tbc_codegen), when its inputs changed: running it here too did it twice
+        (about 6 minutes each on a 4-thread CPU: GitHub issue 24)."""
+        before = self.sources_digest()
+        if before is None:
+            self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
+            self.run_logged(command)
+            if self.sources_digest() is None:
+                raise InstallError(tr("Code generation finished but produced no sources. Click \"Open log\" for "
+                                      "details."))
+        else:
+            self.log("Generated code already present: the build updates it if needed.")
+        return before
+
+    def build_and_retry(self, before, configure, build):
+        """Build; if the build's own code generation changed the list of generated files (an update can), configure
+        again so CMake sees the new list, and build again."""
+        try:
+            build()
+        except InstallError:
+            if before is None or self.sources_digest() == before:
+                raise
+            self.log("The generated file list changed during the build: configuring again.")
+            configure()
+            build()
+            return
+        if before is not None and self.sources_digest() != before:
+            self.log("The generated file list changed during the build: configuring again.")
+            configure()
+            build()
+
     def build(self, vcvars: Path, sdk: Path):
         prefix = str(sdk).replace("\\", "/")
         # Visual Studio's own Clang (the "C++ Clang tools" component the installer requires),
@@ -809,10 +944,12 @@ class Installer:
         # 'clock_time_conversion'"). Its folder goes first on PATH for the linker too.
         llvm = vcvars.parents[2] / "Tools" / "Llvm" / "x64" / "bin"
         compilers = ""
+        cxx = None
         path_first = []
         if (llvm / "clang++.exe").exists():
             fwd = str(llvm).replace("\\", "/")
             compilers = f'-DCMAKE_C_COMPILER="{fwd}/clang.exe" -DCMAKE_CXX_COMPILER="{fwd}/clang++.exe" '
+            cxx = f"{fwd}/clang++.exe"
             path_first = [str(llvm)]
             self.log(f"Using Clang: {llvm}")
         # CMake and Ninja, found here: Visual Studio's "C++ CMake tools" first, then a CMake on PATH
@@ -837,31 +974,33 @@ class Installer:
             self.log(f"Using Ninja: {ninja_dir}")
         self.path_first = path_first + tool_dirs  # Clang first, then CMake and Ninja (run_logged)
         base = f'call "{vcvars}" >nul && cd /d "{self.project}" && '
-        # Code generation must run before CMake configures: the project only adds the
-        # generated sources to the build if generated/default/sources.cmake already exists.
         rexglue = sdk_codegen(sdk)
         if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
-        self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
         self.ui.put(("progress", 0.49))
-        self.run_logged(base + f'"{rexglue}" codegen tbc_manifest.toml')
-        if not (self.project / "generated" / "default" / "sources.cmake").exists():
-            raise InstallError(tr("Code generation finished but produced no sources. Click \"Open log\" for details."))
+        before = self.codegen_first(base + f'"{rexglue}" codegen tbc_manifest.toml')
         self.ui.put(("progress", 0.55))
-        # Always (re)configure, so a build configured before codegen picks up the sources.
-        self.status(tr("Configuring the build..."))
-        # rexglue_DIR too: a build folder configured earlier keeps its SDK location in its cache,
-        # which wins over CMAKE_PREFIX_PATH, so a changed SDK would otherwise be ignored.
-        # --fresh: a build folder first configured with another compiler keeps it in its cache.
-        self.run_logged(base + f'cmake --fresh --preset {PRESET} {compilers}-DCMAKE_PREFIX_PATH="{prefix}" '
-                               f'-Drexglue_DIR="{prefix}/lib/cmake/rexglue"')
-        self.status(tr("Building the game (compiling: this takes a while)..."))
-        prog = self.stage(0.56, 0.98)
+        fresh = self.fresh_flag(cxx)
 
-        def p(frac):
-            prog(frac)
-            self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
-        self.run_logged(base + f'cmake --build out\\build\\{PRESET}', p)
+        def configure():
+            # Always (re)configure, so a build configured before codegen picks up the sources. rexglue_DIR too: a
+            # build folder configured earlier keeps its SDK location in its cache, which wins over
+            # CMAKE_PREFIX_PATH, so a changed SDK would otherwise be ignored.
+            self.status(tr("Configuring the build..."))
+            self.run_logged(base + f'cmake {fresh}--preset {PRESET} {compilers}-DCMAKE_PREFIX_PATH="{prefix}" '
+                                   f'-Drexglue_DIR="{prefix}/lib/cmake/rexglue"')
+
+        def build():
+            self.status(tr("Building the game (compiling: this takes a while)..."))
+            prog = self.stage(0.56, 0.98)
+
+            def p(frac):
+                prog(frac)
+                self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
+            self.run_logged(base + f'cmake --build out\\build\\{PRESET}', p)
+        configure()
+        fresh = ""  # a second configure (build_and_retry) keeps the cache
+        self.build_and_retry(before, configure, build)
         if not self.exe.exists():
             raise InstallError(tr("The build finished but tbc.exe wasn't produced. Click \"Open log\" for details."))
         self.copy_plugins_and_licences(sdk)
@@ -932,25 +1071,35 @@ class Installer:
         if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         q = shlex.quote
-        self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
         self.ui.put(("progress", 0.49))
-        self.run_logged(self.container_command(engine, f"{q(str(rexglue.resolve()))} codegen tbc_manifest.toml"))
-        if not (self.project / "generated" / "default" / "sources.cmake").exists():
-            raise InstallError(tr("Code generation finished but produced no sources. Click \"Open log\" for details."))
+        before = self.codegen_first(self.container_command(engine,
+                                                           f"{q(str(rexglue.resolve()))} codegen tbc_manifest.toml"))
         self.ui.put(("progress", 0.55))
-        self.status(tr("Configuring the build..."))
-        # The image's clang / clang++ wrappers (gcc-14's C++ headers, libstdc++ linked statically, lld), as the
-        # SDK bundle was built with; the preset names clang-20, which the image doesn't have.
-        self.run_logged(self.container_command(
-            engine, f"cmake --fresh --preset {PRESET} -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "
-                    f"-DCMAKE_PREFIX_PATH={q(prefix)} -Drexglue_DIR={q(prefix + '/lib/cmake/rexglue')}"))
-        self.status(tr("Building the game (compiling: this takes a while)..."))
-        prog = self.stage(0.56, 0.98)
+        # The cache records the compiler as the path CMake found for "clang++" in the image.
+        cached = self.cached_compiler()
+        fresh = "--fresh " if cached and Path(cached).name not in ("clang++",) else ""
+        if fresh:
+            self.log(f"The build folder was set up with another compiler ({cached}): configuring it from scratch.")
 
-        def p(frac):
-            prog(frac)
-            self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
-        self.run_logged(self.container_command(engine, f"cmake --build out/build/{PRESET}"), p)
+        def configure():
+            # The image's clang / clang++ wrappers (gcc-14's C++ headers, libstdc++ linked statically, lld), as the
+            # SDK bundle was built with; the preset names clang-20, which the image doesn't have.
+            self.status(tr("Configuring the build..."))
+            self.run_logged(self.container_command(
+                engine, f"cmake {fresh}--preset {PRESET} -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "
+                        f"-DCMAKE_PREFIX_PATH={q(prefix)} -Drexglue_DIR={q(prefix + '/lib/cmake/rexglue')}"))
+
+        def build():
+            self.status(tr("Building the game (compiling: this takes a while)..."))
+            prog = self.stage(0.56, 0.98)
+
+            def p(frac):
+                prog(frac)
+                self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
+            self.run_logged(self.container_command(engine, f"cmake --build out/build/{PRESET}"), p)
+        configure()
+        fresh = ""
+        self.build_and_retry(before, configure, build)
         if not self.exe.exists():
             raise InstallError(tr("The build finished but tbc.exe wasn't produced. Click \"Open log\" for details."))
         # Shared libraries the game loads from beside itself ($ORIGIN): the build copies them; this catches one
@@ -1046,6 +1195,7 @@ class Installer:
             self.root.mkdir(parents=True, exist_ok=True)
             kind = "Game folder" if game_folder(self.iso) is not None else "ISO"
             self.log(f"--- Install started. {kind}: {self.iso}  Location: {self.root}")
+            self.log(f"PC: {hardware_summary()}")
             self.check_space()
             self.extract_game()
             if IS_WINDOWS:
@@ -1281,6 +1431,19 @@ class InstallView(tk.Frame):
                 tr("Please choose an install location without these characters: {characters}\n\nThe build tools "
                    "treat them as special characters and the build fails.\nFor example: {folder}",
                    characters=" ".join(bad) if bad else tr("non-English letters"), folder=DEFAULT_DIR))
+            return
+        outer = enclosing_install(root)
+        if outer is not None and not messagebox.askyesno(
+                tr("Install location"),
+                tr("This location is inside another install or build folder:\n{outer}\n\nThe game would be built "
+                   "in a folder deep inside it, easy to mix up with the one already there. Install into a new, empty "
+                   "folder instead, for example {folder}.\n\nInstall here anyway?", outer=outer, folder=DEFAULT_DIR)):
+            return
+        if IS_WINDOWS and len(str(root)) + BUILD_PATH_EXTRA > MAX_BUILD_PATH and not messagebox.askyesno(
+                tr("Install location"),
+                tr("This location's path is long ({length} characters). The build makes folders deep inside it, and "
+                   "paths that long can make it fail. A shorter location is safer, for example {folder}.\n\nInstall "
+                   "here anyway?", length=len(str(root)), folder=DEFAULT_DIR)):
             return
         self.root_dir = root
         self.go_btn.config(state="disabled", text=tr("Installing..."))

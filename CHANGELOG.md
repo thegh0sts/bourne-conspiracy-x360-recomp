@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.10 (2026-12-02)
+
+More fixes from the same player's report (GitHub issue 24): the launcher's settings and `tbc.toml` agree, warnings for the setups that caused trouble, faster updates, and the CPU in the logs. Needs a reinstall (**Reinstall now** in the launcher): the game code changed.
+
+### Launcher and installer
+- **A setting set back to its default in the debug menu stays that way.** The debug menu's Save leaves out every setting at its default, and the launcher wrote back any of its settings missing from `tbc.toml` at the next Play, undoing the change. A setting that was in the file at the last Play and is now missing stays out (the game uses its default) until it's changed in the launcher. Settings one launcher option sets together (the FPS counter's `show_fps` and `show_fps_detail`, VSync's two present modes, resolution and window size, the keyboard-and-mouse set) are written together. The status line counts the settings left at the game's defaults instead of naming them.
+- **Clicking a launcher setting makes the game use it again**, even when it's clicked back to the value it had: a setting touched since the last Play is written at the next Play. (Before, only a value different from the last Play's was, so after a debug-menu change the launcher could show 30 FPS while the game ran `tbc.toml`'s 60.)
+- **The launcher shows where `tbc.toml` overrides it**: a red note under the setting with the value the game will use, e.g. "Set in tbc.toml, which the game uses: frame_rate = 60". **Use the launcher's settings** (Game files) puts all of the launcher's settings back into `tbc.toml` at the next Play.
+- **Warning when the intro logo videos are missing.** Without `THXLogo51Mix.bik` and `SierraHighMoonLogos.bik` in `BourneGame\Movies`, Continue straight after starting the game hangs on the loading screen (deleted to skip the logos, in the report). A banner, and a question at Play, say so.
+- **Warning when `tbc.exe` isn't the build this install made** (in the report, a 0.3.5 `tbc.exe` copied from an old install ran with the 0.3.9 launcher). From this version `tbc.exe` carries its release (`TBC_EXE_VERSION=` in `src/version_log.cpp`), and the launcher compares it with the install's.
+- **Faster updates.** The installer ran the code generation itself and the build then ran it again, and every update configured the build from scratch (`cmake --fresh`), so all of the recompiled code was compiled again: 27 minutes on a 4-thread CPU, 12 of them the two code generations. Now the installer runs it only for a first install (the build runs it when its inputs changed), and configures from scratch only when the compiler changed. If an update changes the list of generated files, the build is configured and run once more.
+- **The installer asks before installing inside another install or build folder** (in the report, an install into an old install's `project\out\build\...` put the new `tbc.exe` deep inside it, next to the old one), **or into a path long enough to break the build.**
+- **`install.log` records the PC**: CPU, cores, threads and RAM.
+
+### Game
+- **The log's first lines name the CPU, its cores and threads, and the RAM**, so a report from a slow PC answers that without asking.
+
 ## 0.3.9 (2026-12-01)
 
 Fixes from a player's report (GitHub issue 24). Needs a reinstall: the bundled SDK (`tbc22`) changed.

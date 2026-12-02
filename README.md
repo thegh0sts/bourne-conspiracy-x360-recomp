@@ -1,3 +1,5 @@
+<img width="1672" height="941" alt="The Bourne Conspiracy_ Revived" src="https://github.com/user-attachments/assets/35c42ca2-aa91-4b66-8b88-c738385de260" />
+
 # The Bourne Conspiracy - Xbox 360 Recompilation
 
 A native Windows port of *Robert Ludlum's The Bourne Conspiracy* (Xbox 360, title ID `565507D4`), built by statically recompiling the original game code to C++ with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). It is not an emulator: the game code is translated ahead of time and compiled into a normal Windows executable.

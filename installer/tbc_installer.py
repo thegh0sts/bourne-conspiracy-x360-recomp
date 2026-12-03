@@ -873,7 +873,10 @@ class Installer:
         text = man.read_text(encoding="utf-8")
         text = re.sub(r'(?m)^game_root\s*=.*$', 'game_root = "../game"', text)
         text = re.sub(r'(?m)^file_path\s*=.*$', 'file_path = "../game/default.xex"', text)
-        man.write_text(text, encoding="utf-8")
+        # LF, as rexglue writes it back when it stamps sdk_version after codegen: with CRLF (write_text's default on
+        # Windows) the manifest changed between the installer's codegen and the build's, so the build's run saw a
+        # different input fingerprint and generated everything again (5.5 min on a 4-thread CPU: GitHub issue 24).
+        man.write_text(text, encoding="utf-8", newline="\n")
         self.log("Project files copied; manifest points at ../game")
 
     def sources_digest(self):

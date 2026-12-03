@@ -13,6 +13,7 @@ A native Windows port of *Robert Ludlum's The Bourne Conspiracy* (Xbox 360, titl
 ## Requirements
 
 - Windows 10/11, x64, with a graphics card and driver that support Vulkan. (Linux: an experimental build, `BourneConspiracy-linux-x86_64`, is on the releases page.)
+- A CPU with **6 or more threads** recommended (a modern 6-core, or a 4-core with Hyper-Threading). **4 threads works:** a player on an Intel Core i5-2550K holds 30 FPS, but the first install takes about 20 minutes (the game is built on your PC) and there can be short sound dropouts just after a level loads. If you hear them, set **Audio buffer** to **Large** in the launcher's Audio tab. CPUs with 2 threads aren't supported.
 - Your own Xbox 360 disc image of the game, as an `.iso` file: the installer reads the game straight from it, so there's nothing to extract by hand. If you've already extracted your disc (with extract-xiso, say), you can choose that folder instead.
 - An internet connection for the first install, if the C++ build tools aren't on your PC yet (the installer downloads them), and some free disk space for the game files and the build.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.11 (2026-12-03)
+
+A launcher-only release: no reinstall needed (the game code is unchanged).
+
+### Launcher and installer
+- **Fresh installs no longer generate the game code twice** (GitHub issue 24: 5.5 of the 26 minutes of an install on a 4-thread CPU). The installer rewrote `tbc_manifest.toml` with Python's `write_text`, which writes CRLF on Windows; after code generation rexglue stamps `sdk_version` into the manifest and writes it back with LF, so the manifest's bytes changed between the installer's code generation and the build's, and the build's run saw a different input fingerprint and generated everything again. The manifest is now written with LF, so the build's run finds the code up to date. Updates that copy the project files again benefit too.
+
+### Documentation
+- **README: CPU requirement.** 6 or more threads recommended; 4 threads works (30 FPS on an Intel Core i5-2550K) with a longer first install and possible short sound dropouts after level loads (launcher Audio tab: Audio buffer Large); 2 threads aren't supported.
+
 ## 0.3.10 (2026-12-02)
 
 More fixes from the same player's report (GitHub issue 24): the launcher's settings and `tbc.toml` agree, warnings for the setups that caused trouble, faster updates, and the CPU in the logs. Needs a reinstall (**Reinstall now** in the launcher): the game code changed.

@@ -1231,7 +1231,10 @@ class Installer:
 # UI
 # --------------------------------------------------------------------------
 
-BG, FG, DIM, ACCENT, FIELD = "#13161c", "#e8e8e8", "#9aa3ad", "#c8102e", "#ffffff"
+# Colours, from the "Revived" key art: near-black navy, amber (the title, the left half) and electric blue (the right
+# half). Amber is light, so text on it is dark (ON_ACCENT). The launcher uses the same palette.
+BG, FG, DIM, ACCENT, FIELD = "#0b0f16", "#eef2f6", "#93a1b3", "#f0a00a", "#ffffff"
+ACCENT_HOVER, ON_ACCENT = "#ffb52e", "#0b0f16"  # the blue, #1ea7e8, is the launcher's keyboard focus (FOCUS)
 
 
 LAUNCHER_HOME = DEFAULT_DIR.parent / "BourneConspiracyPC"
@@ -1280,7 +1283,7 @@ def install_info_path() -> Path:
 def setup_style(widget):
     style = ttk.Style(widget)
     style.theme_use("clam")
-    style.configure("Bar.Horizontal.TProgressbar", troughcolor="#2a2f38", background=ACCENT,
+    style.configure("Bar.Horizontal.TProgressbar", troughcolor="#1b2431", background=ACCENT,
                     bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT)
 
 
@@ -1344,14 +1347,14 @@ class InstallView(tk.Frame):
                                  font=("Segoe UI", 10), fg=FG, bg=BG, bd=0, activebackground=BG,
                                  activeforeground=FG, cursor="hand2")
         self.det_btn.pack(anchor="w", pady=(10, 0), **pad)
-        self.details = tk.Text(self, height=10, bg="#0b0d11", fg=DIM, font=("Consolas", 9), bd=0,
+        self.details = tk.Text(self, height=10, bg="#070a0f", fg=DIM, font=("Consolas", 9), bd=0,
                                wrap="none", state="disabled")
 
         btns = tk.Frame(self, bg=BG)
         btns.pack(side="bottom", fill="x", pady=22, **pad)
         self.go_btn = tk.Button(btns, text=tr("Install"), width=14, command=self.start,
-                                font=("Segoe UI", 12, "bold"), bg=ACCENT, fg="white",
-                                activebackground="#e0203f", activeforeground="white", bd=0, pady=8)
+                                font=("Segoe UI", 12, "bold"), bg=ACCENT, fg=ON_ACCENT,
+                                activebackground=ACCENT_HOVER, activeforeground=ON_ACCENT, bd=0, pady=8)
         self.go_btn.pack(side="right")
         tk.Button(btns, text=tr("Open log"), width=12, command=self.open_log, font=("Segoe UI", 12),
                   bd=0, pady=8).pack(side="right", padx=10)

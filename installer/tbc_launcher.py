@@ -43,11 +43,13 @@ RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/relea
 # The keyboard-and-mouse layout, explained (the "Key binds" window's full-page link).
 CONTROLS_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/blob/main/docs/keyboard-and-mouse.md"
 SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
-PANEL = "#1c2029"
+PANEL = "#131a25"
 # The settings' controls (button groups, drop-downs, buttons), in this launcher's colours.
-ACCENT_HOVER = "#e0203f"
-ON_ACCENT = "white"
-FIELD_BG, FIELD_HOVER, BORDER = "#2a2f38", "#353b46", "#4a505a"
+# Amber accent with dark text on it, and the key art's electric blue for keyboard focus (tbc_installer.py: the palette).
+ACCENT_HOVER = "#ffb52e"
+ON_ACCENT = "#0b0f16"
+FOCUS = "#1ea7e8"
+FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
 GAME_VERSION = "0.3.10"
@@ -1545,7 +1547,7 @@ def dropdown(parent, bg, labels, current, choose, width=None):
     Space/Return open the list when it has focus. width: in characters; without it the field takes the width its
     layout gives it. The returned frame's refresh() shows a change made elsewhere."""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
-                      highlightcolor=ACCENT_HOVER, takefocus=1)
+                      highlightcolor=FOCUS, takefocus=1)
     face = tk.Label(holder, font=("Segoe UI", 9), bg=FIELD_BG, fg=FG, anchor="w", padx=8, pady=2, cursor="hand2",
                     width=width or 1)
     arrow = tk.Label(holder, text="▾", font=("Segoe UI", 9), bg=FIELD_BG, fg=DIM, padx=8, pady=2, cursor="hand2")
@@ -1670,7 +1672,7 @@ class SlimScrollbar(tk.Canvas):
         height = max(1, self.winfo_height())
         top = int(self.first * height)
         bottom = max(top + 24, int(self.last * height)) if self.last - self.first < 1 else height
-        colour = ACCENT if self.dragging is not None else "#6a717c" if self.hover else BORDER
+        colour = ACCENT if self.dragging is not None else FOCUS if self.hover else BORDER
         self.coords(self.thumb, 3, top + 2, self.WIDTH - 3, min(height, bottom) - 2)
         self.itemconfigure(self.thumb, fill=colour)
 
@@ -1703,7 +1705,7 @@ def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
     width: each button's width in characters, 1 in the settings (the grid stretches the group to the control
     column); more where the group sits at its own size (the launcher language, top right: 5, as 007's)."""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
-                      highlightcolor=ACCENT_HOVER, takefocus=1)
+                      highlightcolor=FOCUS, takefocus=1)
     buttons = []
 
     def draw(*_):
@@ -1756,11 +1758,11 @@ def slide_switch(parent, v, bg):
     """An on/off slide switch for the BooleanVar v, on background bg: "Close launcher when the game starts" in the
     bottom bar, where a button group has no room. Click it, or Space when it has focus."""
     switch = tk.Canvas(parent, width=44, height=22, bg=bg, highlightthickness=1, highlightbackground=bg,
-                       highlightcolor=ACCENT_HOVER, cursor="hand2", takefocus=1)
+                       highlightcolor=FOCUS, cursor="hand2", takefocus=1)
 
     def draw(*_):
         on = bool(v.get())
-        track = ACCENT if on else "#3a404c"
+        track = ACCENT if on else "#2c3748"
         switch.delete("all")
         switch.create_oval(1, 1, 21, 21, fill=track, outline=track)
         switch.create_oval(23, 1, 43, 21, fill=track, outline=track)
@@ -2225,7 +2227,7 @@ class SettingsView(tk.Frame):
         """A button in the toggle-button-group style (an unlit button of a group): dark, thin grey border, focus
         outline. Click, or Space/Return when it has focus."""
         holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
-                          highlightcolor=ACCENT_HOVER, takefocus=1)
+                          highlightcolor=FOCUS, takefocus=1)
         face = tk.Label(holder, text=text, font=("Segoe UI", 9), bg=FIELD_BG, fg=FG, width=1, pady=2,
                         cursor="hand2")
         face.pack(fill="x")

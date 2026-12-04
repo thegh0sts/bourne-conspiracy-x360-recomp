@@ -2045,4 +2045,100 @@ TEXT = {
         'Ajout des éléments C++ manquants à votre Visual Studio (cela peut prendre 10 à 30 minutes)...',
         'Añadiendo los componentes de C++ que faltan a tu Visual Studio (puede tardar entre 10 y 30 minutos)...',
         'Aggiunta delle parti C++ mancanti al tuo Visual Studio (può richiedere 10-30 minuti)...'),
+    # The install screen in 007's numbered-step layout (5 Dec): the 007 installer's translations, two new.
+    'Game disc': (
+        'Spiel-Disc',
+        'Disque du jeu',
+        'Disco del juego',
+        'Disco del gioco'),
+    'Type a full path, for example {example}': (
+        'Gib einen vollständigen Pfad ein, zum Beispiel {example}',
+        'Saisissez un chemin complet, par exemple {example}',
+        'Escribe una ruta completa, por ejemplo {example}',
+        'Inserisci un percorso completo, ad esempio {example}'),
+    "The path has characters the build tools can't handle: {characters}": (
+        'Der Pfad enthält Zeichen, mit denen die Build-Tools nicht umgehen können: {characters}',
+        'Le chemin contient des caractères que les outils de compilation ne gèrent pas : {characters}',
+        'La ruta tiene caracteres que las herramientas de compilación no admiten: {characters}',
+        'Il percorso contiene caratteri che gli strumenti di compilazione non gestiscono: {characters}'),
+    'Not enough free space: about {needed} GB needed, {free} GB free': (
+        'Nicht genug freier Speicher: etwa {needed} GB nötig, {free} GB frei',
+        "Pas assez d'espace libre : environ {needed} Go nécessaires, {free} Go libres",
+        'No hay espacio libre suficiente: se necesitan unos {needed} GB, hay {free} GB libres',
+        'Spazio libero insufficiente: servono circa {needed} GB, {free} GB liberi'),
+    'Disc image (.iso)': (
+        'Disc-Image (.iso)',
+        'Image disque (.iso)',
+        'Imagen de disco (.iso)',
+        'Immagine disco (.iso)'),
+    'Extracted folder': (
+        'Entpackter Ordner',
+        'Dossier extrait',
+        'Carpeta extraída',
+        'Cartella estratta'),
+    'Ready: click Install.': (
+        'Bereit: Klicke auf Installieren.',
+        'Prêt : cliquez sur Installer.',
+        'Listo: haz clic en Instalar.',
+        'Pronto: fai clic su Installa.'),
+    'Choose your game disc image or folder': (
+        'Wähle das Disc-Image oder den Ordner deines Spiels',
+        "Choisissez l'image disque ou le dossier du jeu",
+        'Elige la imagen de disco o la carpeta del juego',
+        "Scegli l'immagine disco o la cartella del gioco"),
+    'Is your game a disc image or a folder you extracted it into?': (
+        'Ist dein Spiel ein Disc-Image oder ein Ordner, in den du es entpackt hast?',
+        "Votre jeu est-il une image disque ou un dossier dans lequel vous l'avez extrait ?",
+        '¿Tu juego es una imagen de disco o una carpeta en la que lo extrajiste?',
+        "Il tuo gioco è un'immagine disco o una cartella in cui l'hai estratto?"),
+    'No disc chosen yet': (
+        'Noch keine Disc gewählt',
+        'Aucun disque choisi',
+        'Aún no has elegido un disco',
+        'Nessun disco scelto'),
+    'Choose folder...': (
+        'Ordner wählen...',
+        'Choisir un dossier...',
+        'Elegir carpeta...',
+        'Scegli cartella...'),
+    'No special characters in the path': (
+        'Keine Sonderzeichen im Pfad',
+        'Aucun caractère spécial dans le chemin',
+        'Sin caracteres especiales en la ruta',
+        'Nessun carattere speciale nel percorso'),
+    'Inside another install or build folder: {outer}': (
+        'In einer anderen Installation oder einem Build-Ordner: {outer}',
+        'Dans une autre installation ou un dossier de compilation : {outer}',
+        'Dentro de otra instalación o carpeta de compilación: {outer}',
+        "Dentro un'altra installazione o cartella di compilazione: {outer}"),
+    'Not inside another install or build folder': (
+        'Nicht in einer anderen Installation oder einem Build-Ordner',
+        'Pas dans une autre installation ni un dossier de compilation',
+        'No está dentro de otra instalación ni carpeta de compilación',
+        "Non è dentro un'altra installazione o cartella di compilazione"),
+    'The path is long ({length} characters): the build may fail': (
+        'Der Pfad ist lang ({length} Zeichen): der Build kann fehlschlagen',
+        'Le chemin est long ({length} caractères) : la compilation peut échouer',
+        'La ruta es larga ({length} caracteres): la compilación puede fallar',
+        'Il percorso è lungo ({length} caratteri): la compilazione potrebbe fallire'),
+    'Path short enough for the build': (
+        'Pfad kurz genug für den Build',
+        'Chemin assez court pour la compilation',
+        'Ruta lo bastante corta para la compilación',
+        'Percorso abbastanza corto per la compilazione'),
+    'Enough free space: about {needed} GB needed, {free} GB free': (
+        'Genug freier Speicher: etwa {needed} GB nötig, {free} GB frei',
+        'Espace libre suffisant : environ {needed} Go nécessaires, {free} Go libres',
+        'Espacio libre suficiente: se necesitan unos {needed} GB, hay {free} GB libres',
+        'Spazio libero sufficiente: servono circa {needed} GB, {free} GB liberi'),
+    'Disc: {game} (media ID {id})': (
+        'Disc: {game} (Medien-ID {id})',
+        'Disque : {game} (ID de média {id})',
+        'Disco: {game} (ID de medio {id})',
+        'Disco: {game} (ID supporto {id})'),
+    'Media ID {id}': (
+        'Medien-ID {id}',
+        'ID de média {id}',
+        'ID de medio {id}',
+        'ID supporto {id}'),
 }

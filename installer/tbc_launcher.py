@@ -2929,37 +2929,48 @@ class Launcher:
         launcher_text.set_language(launcher_text.resolve(s.get("launcher_language", "same"), s.get("language")))
         self.show_settings(info, settings=s, saved=saved)
 
-    def show_install(self, first_time=False, iso="", folder=None):
+    def show_install(self, first_time=False, iso="", folder=None, game_language=None):
         info = load_install()
+        s = load_settings()
         default = Path(info["root"]) if info and info.get("root") else None
-        back = None if first_time else (lambda: self.show_settings(load_install()))
-        view = InstallView(self.root, on_installed=self.installed, on_back=back, default_dir=default,
-                           on_language=lambda choice, iso, folder: self._relabel_install(first_time, choice, iso,
-                                                                                         folder),
-                           language_choice=load_settings().get("launcher_language", "same"), iso=iso)
+        back = None if first_time else (lambda: (self._launcher_language(), self.show_settings(load_install())))
+        # The game's language in step 1: the launcher's setting once installed (a first install starts in Windows'
+        # language). The install screen itself is in Windows' language (user, 5 Dec): no language picker there.
+        game_language = game_language or (s.get("language") if info else None)
+        launcher_text.set_language(launcher_text.system_language())
+        view = InstallView(self.root, on_installed=self.installed, on_back=back, default_dir=default, iso=iso,
+                           game_language=game_language)
         if folder:
             view.dir_var.set(folder)
         if first_time:
             self._link_locate(view)
         self._swap(view)
 
-    def _relabel_install(self, first_time, choice, iso, folder):
-        """The install screen in another language: the choice saved, the screen drawn again with what was typed."""
+    @staticmethod
+    def _launcher_language():
+        """Back from the install screen (which is in Windows' language): the launcher's own language again."""
         s = load_settings()
-        s["launcher_language"] = choice
-        try:
-            save_settings(s)
-        except OSError:
-            pass
-        info = load_install()
-        launcher_text.set_language(launcher_text.resolve(choice, s.get("language") if info else None))
-        self.show_install(first_time, iso=iso, folder=folder)
+        launcher_text.set_language(launcher_text.resolve(s.get("launcher_language", "same"),
+                                                         s.get("language") if load_install() else None))
 
     def _link_locate(self, view):
         link_button(view, tr("Already installed? Locate tbc.exe..."), self.locate).pack(anchor="w", padx=28, pady=(8, 0))
 
     def installed(self, exe, game, root):
-        self.show_settings(save_install(exe, game, root))
+        # The game's language picked in the installer: the launcher's Game language setting, written at the next Play.
+        language = getattr(self.view, "game_language", None)
+        if language:
+            s = load_settings()
+            if s.get("language") != language:
+                s["language"] = language
+                TOUCHED.add("language")
+                try:
+                    save_settings(s)
+                except OSError:
+                    pass
+        info = save_install(exe, game, root)
+        self._launcher_language()
+        self.show_settings(info)
 
     def locate(self):
         exe = filedialog.askopenfilename(title=tr("Locate tbc.exe"),
@@ -2973,7 +2984,9 @@ class Launcher:
         if not (Path(game) / "default.xex").is_file():
             messagebox.showerror(tr("Locate"), tr("That folder doesn't contain default.xex."))
             return
-        self.show_settings(save_install(exe, game))
+        info = save_install(exe, game)
+        self._launcher_language()
+        self.show_settings(info)
 
     def on_close(self):
         if isinstance(self.view, SettingsView) and not self.view.confirm_close():

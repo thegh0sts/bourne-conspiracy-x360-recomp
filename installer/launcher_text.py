@@ -2141,4 +2141,24 @@ TEXT = {
         'ID de média {id}',
         'ID de medio {id}',
         'ID supporto {id}'),
+    'Next': (
+        'Weiter',
+        'Suivant',
+        'Siguiente',
+        'Avanti'),
+    'The game will be installed in {language}, your Windows language (you can change it later in the launcher).': (
+        'Das Spiel wird auf {language} installiert, der Sprache deines Windows (du kannst sie später im Launcher ändern).',
+        'Le jeu sera installé en {language}, la langue de votre Windows (vous pourrez la changer plus tard dans le lanceur).',
+        'El juego se instalará en {language}, el idioma de tu Windows (puedes cambiarlo después en el lanzador).',
+        'Il gioco verrà installato in {language}, la lingua del tuo Windows (potrai cambiarla in seguito nel launcher).'),
+    "Your Windows language isn't one the game has. Pick the language to install (you can change it later in the launcher).": (
+        'Die Sprache deines Windows gibt es im Spiel nicht. Wähle die Sprache, die installiert werden soll (du kannst sie später im Launcher ändern).',
+        "La langue de votre Windows n'existe pas dans le jeu. Choisissez la langue à installer (vous pourrez la changer plus tard dans le lanceur).",
+        'El idioma de tu Windows no está en el juego. Elige el idioma que se instalará (puedes cambiarlo después en el lanzador).',
+        'La lingua del tuo Windows non è presente nel gioco. Scegli la lingua da installare (potrai cambiarla in seguito nel launcher).'),
+    "This disc isn't supported yet (media ID {id}). The port is made for each disc's exact game files, so it can't install this one. Send us its media ID so it can be added.": (
+        'Diese Disc wird noch nicht unterstützt (Medien-ID {id}). Die Portierung ist für die genauen Spieldateien jeder Disc gemacht, daher kann sie nicht installiert werden. Schick uns ihre Medien-ID, damit sie hinzugefügt werden kann.',
+        "Ce disque n'est pas encore pris en charge (ID de média {id}). Le portage est fait pour les fichiers exacts de chaque disque, il ne peut donc pas être installé. Envoyez-nous son ID de média pour qu'il puisse être ajouté.",
+        'Este disco aún no es compatible (ID de medio {id}). El port está hecho para los archivos exactos de cada disco, así que no se puede instalar. Envíanos su ID de medio para poder añadirlo.',
+        'Questo disco non è ancora supportato (ID supporto {id}). Il port è fatto per i file esatti di ogni disco, quindi non può essere installato. Inviaci il suo ID supporto, così potrà essere aggiunto.'),
 }

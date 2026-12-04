@@ -433,6 +433,12 @@ def xex_ids(head: bytes):
     raise InstallError(tr("Couldn't read the title ID from default.xex."))
 
 
+# The discs the port supports, by media ID (user, 5 Dec: a media ID whitelist, no file hashes). The recompiled code
+# and the port's fixes are made for that disc's executable, so another disc can't be built. Known so far: the retail
+# disc, also Pa3uk's (GitHub issue 24). Add a disc's media ID here once it's been checked.
+SUPPORTED_MEDIA_IDS = {"36BCBAA4"}
+
+
 class Disc:
     """The disc a chosen image or folder holds, as the install screen shows it (media_id: eight hex digits)."""
 
@@ -442,7 +448,8 @@ class Disc:
 
 def read_disc(path: Path) -> Disc:
     """Which disc a chosen disc image or game folder is, read from its default.xex without extracting anything (as
-    007's installer). Raises InstallError when it isn't an Xbox 360 game, or is another game."""
+    007's installer). Raises InstallError when it isn't an Xbox 360 game, is another game, or its media ID isn't
+    listed (SUPPORTED_MEDIA_IDS)."""
     reader = open_source(path)
     try:
         head = reader.read_file("default.xex", limit=0x8000)
@@ -452,7 +459,12 @@ def read_disc(path: Path) -> Disc:
         if title_id != TITLE_ID:
             raise InstallError(tr("This disc image is a different game (title ID {id}).\nThis installer needs The "
                                   "Bourne Conspiracy (title ID 565507D4).", id=f"{title_id:08X}"))
-        return Disc(title_id, media_id)
+        disc = Disc(title_id, media_id)
+        if disc.media_id not in SUPPORTED_MEDIA_IDS:
+            raise InstallError(tr("This disc isn't supported yet (media ID {id}). The port is made for each disc's "
+                                  "exact game files, so it can't install this one. Send us its media ID so it can be "
+                                  "added.", id=disc.media_id))
+        return disc
     finally:
         reader.close()
 
@@ -753,11 +765,18 @@ class Installer:
 
     def extract_game(self):
         xex = self.game / "default.xex"
+        # The chosen disc must be a supported one (its media ID listed), as the install screen
+        # already checked: checked again here, before anything is copied.
+        disc = read_disc(self.iso)
+        self.log(f"Disc: media ID {disc.media_id} (supported)")
         if xex.exists() and (self.game / "BourneGame").exists():
             try:
-                same_game = xex_title_id(xex) == TITLE_ID
-            except InstallError:
+                with open(xex, "rb") as f:
+                    same_game = xex_ids(f.read(0x8000)) == (TITLE_ID, int(disc.media_id, 16))
+            except (OSError, InstallError):
                 same_game = False
+            if not same_game and not self.source_is_install():
+                self.log("The install's game files aren't this disc's (or changed): extracting this disc again.")
             if same_game:
                 self.log("Game files already extracted, skipping.")
                 if self.source_is_install():
@@ -1448,18 +1467,40 @@ class Section(tk.Frame):
         self.draw()
 
 
+# The game's languages (the launcher's Game language setting), all on the one disc.
+GAME_LANGUAGES = ["English", "German", "French", "Spanish", "Italian"]
+
+
+def windows_game_language():
+    """Windows' display language as one of the game's (GAME_LANGUAGES), or None when the game doesn't have it (on
+    Linux, the desktop's language from LANG)."""
+    if IS_WINDOWS:
+        try:
+            primary = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF
+        except (AttributeError, OSError):
+            return None
+        return {0x09: "English", 0x07: "German", 0x0C: "French", 0x0A: "Spanish", 0x10: "Italian"}.get(primary)
+    code = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "")[:2]
+    return {"en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian"}.get(code)
+
+
 class InstallView(tk.Frame):
     """The install screen, laid out as 007's installer: one screen, an accordion of three sections, one open at a
     time: 1 Game disc, 2 Install location, 3 Install. First start: only the disc is open (the others greyed until
     The Bourne Conspiracy's disc is read); then the install location, then Install. While installing, Install stays
-    open with its log, the others locked. on_installed(exe, game, root) is called after a successful install."""
+    open with its log, the others locked. on_installed(exe, game, root) is called after a successful install; the
+    game's language is then in self.game_language.
 
-    def __init__(self, master, on_installed=None, on_back=None, default_dir=None, on_language=None,
-                 language_choice="same", iso=""):
-        """on_language(choice, iso, folder): a launcher language picked at the top right (the launcher draws
-        the screen again in it, keeping what was chosen)."""
+    Languages (user, 5 Dec): Windows decides. The screen is in Windows' language (the caller sets it; English when the
+    launcher doesn't have it), and the game is installed in Windows' language when the game has it. When it doesn't,
+    step 1 asks for the game's language once the disc is read (game_language, the launcher's setting on a reinstall,
+    picked to start with) and stays open until one is picked; Next moves on."""
+
+    def __init__(self, master, on_installed=None, on_back=None, default_dir=None, iso="", game_language=None):
         super().__init__(master, bg=BG)
         self.on_installed, self.on_back = on_installed, on_back
+        self.windows_language = windows_game_language()
+        self.game_language = self.windows_language or (game_language if game_language in GAME_LANGUAGES else None)
         self.q = queue.Queue()
         self.worker = None
         self.exe = self.game = None
@@ -1472,17 +1513,6 @@ class InstallView(tk.Frame):
         head = tk.Frame(self, bg=BG)
         head.pack(fill="x", pady=(22, 0), **pad)
         tk.Label(head, text=APP_NAME.upper(), font=("Segoe UI", 26, "bold"), fg=ACCENT, bg=BG).pack(side="left")
-        if on_language:
-            import launcher_text
-            choices = ["same"] + list(launcher_text.LANGUAGE_CODES)
-            names = [tr("Same as game")] + [launcher_text.NATIVE_NAMES[c] for c in launcher_text.LANGUAGE_CODES]
-            picker = ttk.Combobox(head, values=names, state="readonly", width=16)
-            picker.current(choices.index(language_choice) if language_choice in choices else 0)
-            picker.pack(side="right", anchor="n", pady=(8, 0))
-            picker.bind("<<ComboboxSelected>>", lambda e: not self.installing and on_language(
-                choices[picker.current()], self.iso_var.get(), self.dir_var.get()))
-            tk.Label(head, text=tr("Launcher language"), font=("Segoe UI", 9), fg=DIM, bg=BG
-                     ).pack(side="right", anchor="n", padx=(0, 6), pady=(10, 0))
         tk.Label(self, text=tr("Your disc. One installer. Ready to play."), font=("Segoe UI", 12),
                  fg=DIM, bg=BG).pack(anchor="w", **pad)
 
@@ -1547,6 +1577,8 @@ class InstallView(tk.Frame):
         self.disc_label.pack(fill="x", pady=(2, 0))
         self.choose_btn = flat_button(row, PANEL, "", self.pick_source)
         self.choose_btn.pack(side="right", anchor="n", padx=(18, 0))
+        self.choice_row = tk.Frame(body, bg=PANEL)  # the game's language and Next, once the disc is read
+        self.choice_row.pack(fill="x", pady=(8, 0))
         self._draw_disc()
 
     def _build_dir(self, body):
@@ -1561,6 +1593,8 @@ class InstallView(tk.Frame):
         self.checks_label = tk.Label(body, font=("Segoe UI", 9), fg=DIM, bg=PANEL, anchor="w", justify="left",
                                      wraplength=600)
         self.checks_label.pack(fill="x", pady=(6, 0))
+        self.dir_next = flat_button(body, PANEL, tr("Next"), lambda: self._next(self.s_inst))
+        self.dir_next.pack(anchor="e", pady=(8, 0))
 
     def _build_install(self, body):
         if IS_WINDOWS:
@@ -1592,15 +1626,17 @@ class InstallView(tk.Frame):
         for sec in self.sections:
             sec.set(is_open=sec is section)
 
-    def update_sections(self, open_location=False):
-        """Enables and ticks the sections from the disc and the location. Once the disc is read the install location
-        opens next; Install opens while installing."""
-        disc_ok = self.disc is not None
+    def update_sections(self, show=None):
+        """Enables and ticks the sections from the disc and the location, and opens `show` if given. After the disc
+        is read step 1 stays open for the game's language; Next (or a step's header) moves on (user, 5 Dec). Install
+        opens while installing."""
+        disc_ok = self.disc is not None and self.game_language in GAME_LANGUAGES  # the disc read, its language known
         dir_ok = not self.location_problems
         self.s_disc.set(enabled=not self.installing, done=disc_ok,
-                        summary=tr("Media ID {id}", id=self.disc.media_id) if disc_ok else "")
+                        summary=f"{tr('Media ID {id}', id=self.disc.media_id)} · "
+                                f"{self._language_name(self.game_language)}" if disc_ok else "")
         self.s_dir.set(enabled=disc_ok and not self.installing, done=disc_ok and dir_ok,
-                       summary=short_path(self.dir_var.get(), 60))
+                       summary=("" if dir_ok else "✗ ") + short_path(self.dir_var.get(), 60))
         self.s_inst.set(enabled=disc_ok, done=False)
         if hasattr(self, "dir_entry"):
             self.dir_entry.config(state="disabled" if self.installing else "normal")
@@ -1608,14 +1644,23 @@ class InstallView(tk.Frame):
             self.open_section(self.s_disc)
         elif self.installing:
             self.open_section(self.s_inst)
-        elif open_location or not dir_ok:
-            self.open_section(self.s_dir)  # the next step, and where a location problem can be fixed
+        elif show is not None:
+            self.open_section(show)
         elif not any(sec.is_open for sec in self.sections):
             self.open_section(self.s_inst)
         ready = disc_ok and dir_ok and not self.installing
         if not self.exe:
             self.go_btn.config(state="normal" if ready else "disabled", bg=ACCENT if ready else UNLIT,
                                cursor="hand2" if ready else "")
+
+    def _next(self, section):
+        if not self.installing:
+            self.update_sections(show=section)
+
+    @staticmethod
+    def _language_name(name):
+        import launcher_text
+        return launcher_text.NATIVE_NAMES[launcher_text.GAME_LANGUAGE_CODE[name]]
 
     # the disc -------------------------------------------------------------
     def _draw_disc(self):
@@ -1652,6 +1697,8 @@ class InstallView(tk.Frame):
     def _disc_changed(self):
         self.disc = None
         self.disc_label.config(text="", fg=DIM)
+        for w in self.choice_row.winfo_children():
+            w.destroy()
         self._draw_disc()
         self.update_sections()
         if self._check_after:
@@ -1687,8 +1734,32 @@ class InstallView(tk.Frame):
             self.update_sections()
             return
         self.disc = disc
-        self.disc_label.config(fg=DIM, text=tr("Disc: {game} (media ID {id})", game=APP_NAME, id=disc.media_id))
-        self.update_sections(open_location=True)
+        for w in self.choice_row.winfo_children():
+            w.destroy()
+        disc_line = tr("Disc: {game} (media ID {id})", game=APP_NAME, id=disc.media_id)
+        if self.windows_language:
+            # Windows' language decides: no choice to make, so on to the install location.
+            self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
+                "The game will be installed in {language}, your Windows language (you can change it later in the "
+                "launcher).", language=self._language_name(self.windows_language)))
+            self.update_sections(show=self.s_dir)
+            return
+        # Windows' language isn't one of the game's: the player picks, and step 1 stays open until they have.
+        self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
+            "Your Windows language isn't one the game has. Pick the language to install (you can change it later in "
+            "the launcher)."))
+        names = [self._language_name(n) for n in GAME_LANGUAGES]
+        toggle_group(self.choice_row, PANEL, names,
+                     lambda: GAME_LANGUAGES.index(self.game_language) if self.game_language in GAME_LANGUAGES else -1,
+                     self._game_language_picked).pack(fill="x")
+        flat_button(self.choice_row, PANEL, tr("Next"), lambda: self._next(self.s_dir)).pack(anchor="e", pady=(8, 0))
+        self.update_sections(show=self.s_disc)
+
+    def _game_language_picked(self, i):
+        """The game's language picked under the disc: kept for the install (the launcher's Game language)."""
+        if not self.installing:
+            self.game_language = GAME_LANGUAGES[i]
+            self.update_sections(show=self.s_disc)
 
     # the location ---------------------------------------------------------
     def _dir_changed(self):
@@ -1894,6 +1965,8 @@ def make_root(title):
 if __name__ == "__main__":
     r = make_root(f"{APP_NAME} - Install & Play")
     r.geometry("760x720")
+    import launcher_text
+    launcher_text.set_language(launcher_text.system_language())  # the installer speaks Windows' language
     v = InstallView(r)
     v.pack(fill="both", expand=True)
     r.mainloop()

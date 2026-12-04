@@ -1,0 +1,6 @@
+MAR_CourtyardBuilds_p.Cobblestone2_NORM: 512x512 Bc1 srgb true normal false unpack None mips 5
+MAR_CourtyardBuilds_p.Cobblestone_NORM: 512x512 Bc1 srgb true normal true unpack None mips 5
+MAR_CourtyardBuilds_p.CourtmMarbleFloor_NORM: 512x512 Bc1 srgb true normal true unpack None mips 5
+MAR_CourtyardBuilds_p.metroBrickTile_NORM: 1024x1024 Bc1 srgb true normal false unpack None mips 6
+MAR_courtyard_p.alleyfloor_NORM: 512x512 Bc1 srgb true normal true unpack None mips 5
+MAR_CourtyardBuilds_p.Cobblestone2_CLR: 512x512 Bc1 srgb true normal false unpack None mips 5

@@ -860,11 +860,15 @@ impl AssetDb {
                 mx[k] = p.as_f32();
             }
         }
+        let mut srgb = props.get("SRGB").map(|p| p.bool_value).unwrap_or(true);
+        let mut normal = name("CompressionSettings").contains("Normalmap");
+        let mut unpack = (mn != [0.0; 3] || mx != [1.0; 3]).then_some((mn, mx));
+        bourne_normal_fix(path, &mut normal, &mut srgb, &mut unpack);
         Some(TexMeta {
             fmt,
-            srgb: props.get("SRGB").map(|p| p.bool_value).unwrap_or(true),
-            normal: name("CompressionSettings").contains("Normalmap"),
-            unpack: (mn != [0.0; 3] || mx != [1.0; 3]).then_some((mn, mx)),
+            srgb,
+            normal,
+            unpack,
             addr: [TexAddr::from_name(&name("AddressX")), TexAddr::from_name(&name("AddressY"))],
         })
     }
@@ -1294,15 +1298,17 @@ fn convert_texture(name: &str, mut t: ue3::texture::Texture) -> Result<TextureAs
         }
         mips.push(d);
     }
-    let unpack = (t.unpack_min != [0.0; 3] || t.unpack_max != [1.0; 3]).then_some((t.unpack_min, t.unpack_max));
+    let mut unpack = (t.unpack_min != [0.0; 3] || t.unpack_max != [1.0; 3]).then_some((t.unpack_min, t.unpack_max));
+    let (mut normal, mut srgb) = (t.compression.contains("Normalmap"), t.srgb);
+    bourne_normal_fix(name, &mut normal, &mut srgb, &mut unpack);
     Ok(TextureAsset {
         name: name.to_string(),
         fmt,
-        srgb: t.srgb,
+        srgb,
         width: w0,
         height: h0,
         mips,
-        normal: t.compression.contains("Normalmap"),
+        normal,
         unpack,
         addr: [TexAddr::from_name(&t.address_x), TexAddr::from_name(&t.address_y)],
     })
@@ -1689,6 +1695,30 @@ fn decode_mesh(name: &str, b: &[u8]) -> Result<MeshAsset> {
     })
 }
 
+/// Bourne (v511): its normal maps are DXT1 with no UnpackMin/Max and SRGB left at its default (true), and some aren't
+/// flagged TC_Normalmap (`Cobblestone2_NORM`, `metroBrickTile_NORM`). The game uses them in [-1, 1] all the same: a
+/// flagged one unpacked x2 - 1 in the shader (ps/010118741AC9974D), the plaza floor's unflagged Cobblestone2_NORM with
+/// no unpack in the shader (ps/9B4D713CC27B563F: the fetch itself must be biased) but lerped toward the same
+/// (0.2195, 0.2195, 1) as the alley floor's flagged map, so in the same range. n1 read them as sRGB colours in [0, 1]:
+/// floors lit flat, `BOTS_N1_ENVP=nmap=0` changed nothing (A/B 2 Dec). A texture flagged TC_Normalmap or named
+/// `*_NORM*` / `*_NRM*` is read as a linear normal map, unpacked to [-1, 1] when it carries no range of its own.
+/// `BOTS_N1_NORM_FIX=0`: as before.
+pub fn bourne_normal_fix(path: &str, normal: &mut bool, srgb: &mut bool, unpack: &mut Option<([f32; 3], [f32; 3])>) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("BOTS_N1_NORM_FIX").map_or(true, |v| v != "0")) {
+        return;
+    }
+    let leaf = path.rsplit('.').next().unwrap_or(path).to_ascii_uppercase();
+    if !(*normal || leaf.contains("_NORM") || leaf.contains("_NRM")) {
+        return;
+    }
+    *normal = true;
+    *srgb = false;
+    if unpack.is_none() {
+        *unpack = Some(([-1.0; 3], [1.0; 3]));
+    }
+}
+
 fn encode_texture(t: &TextureAsset) -> Vec<u8> {
     let mut w = W(Vec::new());
     w.u32(TEX_MAGIC3);
@@ -1745,10 +1775,13 @@ fn decode_texture(name: &str, b: &[u8]) -> Result<TextureAsset> {
     };
     // A file from before B-324 has no addressing: `load_texture` fills it in from the package.
     let addr = if magic == TEX_MAGIC3 { [from_u32(r.u32()?), from_u32(r.u32()?)] } else { [TexAddr::Wrap; 2] };
+    // Cached before the Bourne normal-map fix: apply it here too (the mips are the same).
+    let (mut normal, mut srgb, mut unpack) = (normal, srgb, has_unpack.then_some((mn, mx)));
+    bourne_normal_fix(name, &mut normal, &mut srgb, &mut unpack);
     Ok(TextureAsset {
         addr,
         normal,
-        unpack: has_unpack.then_some((mn, mx)),
+        unpack,
         name: name.to_string(),
         fmt,
         srgb,

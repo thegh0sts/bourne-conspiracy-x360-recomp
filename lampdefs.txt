@@ -1,0 +1,67 @@
+==== STR_LampPost_p.Mar_StreetLamp_MAT
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Tex { tex: 1, uv: None }
+3: Mask { x: 2, m: [true, true, true, false] }
+4: Const { v: [4.0, 4.0, 4.0, 4.0], n: 0 }
+5: Tex { tex: 2, uv: None }
+6: Mask { x: 5, m: [true, true, true, false] }
+textures [TexRef { path: "STR_LampPost_p.Mar_StreetLamp_CLR", normal: false }, TexRef { path: "STR_LampPost_p.Mar_StreetLamp_SPEC", normal: false }, TexRef { path: "STR_LampPost_p.Mar_StreetLamp_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(6)
+==== lightbeam_pak.lightbeamMAT
+0: Const { v: [0.5, 0.4, 0.2, 1.0], n: 0 }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Const { v: [0.5, 0.5, 0.0, 1.0], n: 0 }
+3: Mask { x: 2, m: [false, false, true, false] }
+4: Const { v: [0.1, 0.1, 0.1, 0.1], n: 0 }
+5: Mul { a: 3, b: 4 }
+6: Const { v: [0.0, 0.0, 0.0, 0.0], n: 0 }
+7: Const { v: [3.0, 3.0, 3.0, 3.0], n: 0 }
+8: Clamp { x: 5, lo: 6, hi: 7 }
+9: ReflVec
+10: Mask { x: 9, m: [true, false, false, false] }
+11: Const { v: [0.5, 0.5, 0.5, 0.5], n: 0 }
+12: Mul { a: 10, b: 11 }
+13: Add { a: 12, b: 11 }
+14: TexCoord { set: 0, u: 1.0, v: 1.0 }
+15: Mask { x: 14, m: [false, true, false, false] }
+16: Append { a: 13, b: 15 }
+17: Tex { tex: 0, uv: Some(16) }
+18: Mask { x: 17, m: [true, true, true, false] }
+19: Const { v: [0.125, 0.125, 0.125, 0.125], n: 0 }
+20: Mul { a: 18, b: 19 }
+21: Mask { x: 9, m: [true, true, false, false] }
+22: Const { v: [0.3, 0.3, 0.3, 0.3], n: 0 }
+23: Mul { a: 21, b: 22 }
+24: Const { v: [0.5, 0.5, 0.5, 0.5], n: 0 }
+25: Add { a: 23, b: 24 }
+26: Tex { tex: 1, uv: Some(25) }
+27: Mask { x: 26, m: [true, true, true, false] }
+28: Mul { a: 20, b: 27 }
+29: Mul { a: 8, b: 28 }
+30: Panner { coord: Some(14), time: None, sx: 0.015, sy: -0.025 }
+31: Tex { tex: 2, uv: Some(30) }
+32: Mask { x: 31, m: [true, true, true, false] }
+33: Const { v: [1.0, 1.0, 1.0, 1.0], n: 0 }
+34: Mul { a: 32, b: 33 }
+35: Mul { a: 29, b: 34 }
+textures [TexRef { path: "lightbeam_pak.lbeamfalloff01", normal: false }, TexRef { path: "lightbeam_pak.lbeamfalloff02", normal: false }, TexRef { path: "lightbeam_pak.Noise_CLR", normal: false }]
+diffuse None emissive Some(1) opacity Some(35) normal None
+==== MAR_courtyard_p.NEONblueMAT
+0: Const { v: [15.0, 15.0, 15.0, 15.0], n: 0 }
+1: Const { v: [0.0, 0.1, 1.0, 1.0], n: 0 }
+2: Mul { a: 0, b: 1 }
+3: Const { v: [0.65, 0.65, 0.65, 0.65], n: 0 }
+4: Desat { x: 2, pct: Some(3), w: [0.3, 0.59, 0.11] }
+textures []
+diffuse None emissive Some(4) opacity None normal None
+==== MAR_sm_Courtyard_p.neon_mat
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Const { v: [12.0, 12.0, 12.0, 12.0], n: 0 }
+3: Mul { a: 1, b: 2 }
+4: Mask { x: 0, m: [true, false, false, false] }
+5: Mask { x: 0, m: [false, false, true, false] }
+6: Mask { x: 0, m: [false, true, false, false] }
+textures [TexRef { path: "MAR_sm_Courtyard_p.Alley_Neon_CLR", normal: false }]
+diffuse Some(3) emissive Some(5) opacity None normal None

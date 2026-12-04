@@ -109,6 +109,19 @@ REXCVAR_DEFINE_STRING(n1_trace, "", "Debug",
                       "baked-light path contains this text (case ignored; * for all): mesh, baked-light path, "
                       "materials, position");
 REXCVAR_DEFINE_STRING(scenefeed_dir, "scenefeed", "Debug", "Development (n1): where --scenefeed writes its files");
+REXCVAR_DEFINE_INT32(n1_char_light, 1, "Debug",
+                     "Development (n1): character lighting: 1 the game's own (each light environment's key light and "
+                     "ambient cube, read from its native state), 0 the stand-in built from the level lights nearby");
+REXCVAR_DEFINE_DOUBLE(n1_char_gain, 1.0, "Debug",
+                      "Development (n1): scale on the game's character lighting (n1_char_light 1): key light, second "
+                      "light and ambient cube; 1 as the game's character shader uses them");
+REXCVAR_DEFINE_BOOL(n1_char_keepalive, true, "Debug",
+                    "Development (n1): mark the characters n1 draws as rendered (LastRenderTime), so the engine keeps "
+                    "updating their light environments while the game's own scene drawing is suppressed");
+REXCVAR_DEFINE_STRING(n1_dle_dump, "", "Debug",
+                      "Development (n1): every 2 s, log the native state of the first character light environment "
+                      "whose path contains this text (case ignored), as words, floats and object paths: to find where "
+                      "Bourne keeps its character lighting");
 
 namespace tbc::scenefeed {
 namespace {
@@ -1815,6 +1828,56 @@ void PostBin(bots::HybridLighting& out) {
   }
 }
 
+// n1_post_log: log the local player's post-process settings (CurrentPPInfo.LastSettings, every float / bool / vector /
+// colour member by name), the post materials and what the feed sends, whenever the fed post changes. To see how far
+// Bourne's grading (Scene_Shadows / MidTones / HighLights / Desaturation) is from neutral before n1 applies it.
+void LogPost(const bots::HybridLighting& nl) {
+  static int logged = 0;
+  if (++logged > 30) return;  // the first 30 changes (level loads, cutscenes)
+  const bots::HybridPost& p = nl.post;
+  REXLOG_INFO("n1post: flags {:X} desat {} shadows {} {} {} midtones {} {} {} highlights {} {} {} bloom ls {} / {} uber {} / "
+              "{} materials {}", p.flags, p.desaturation, p.shadows[0], p.shadows[1], p.shadows[2], p.midtones[0],
+              p.midtones[1], p.midtones[2], p.highlights[0], p.highlights[1], p.highlights[2], p.ls_bloom_scale,
+              p.ls_bloom_threshold, p.uber_bloom_scale, p.uber_bloom_threshold, nl.post_materials.size());
+  for (const char* m : nl.post_materials) REXLOG_INFO("n1post:   material {}", m);
+  const uint32_t engine = Engine();
+  const uint32_t players = IsObject(engine) ? PropRecord(engine, "GamePlayers") : 0;
+  const uint32_t lp =
+      players && U32(engine + U32(players + kPropOffset) + 4) ? U32(U32(engine + U32(players + kPropOffset))) : 0;
+  if (!IsObject(lp)) return;
+  const FieldEx cur = FindEx(U32(lp + kClass), "CurrentPPInfo");
+  const FieldEx last = Member(cur, "LastSettings");
+  if (!last.ok()) return;
+  const uint32_t s = lp + cur.offset + last.offset;
+  std::string line;
+  for (uint32_t c = last.sub; Readable(c); c = U32(c + 0x3C))
+    for (uint32_t f = U32(c + kChildren), n = 0; Readable(f) && n < 512; f = U32(f + 0x40), ++n) {
+      const char* cls = ClassName(f);
+      const char* name = NameText(U32(f + 0x2C));
+      const uint32_t off = U32(f + kPropOffset);
+      if (!std::strcmp(cls, "FloatProperty")) {
+        fmt::format_to(std::back_inserter(line), " {}={:.4g}", name, F32(s + off));
+      } else if (!std::strcmp(cls, "BoolProperty")) {
+        fmt::format_to(std::back_inserter(line), " {}={}", name, (U32(s + off) & U32(f + kBoolMask)) ? 1 : 0);
+      } else if (!std::strcmp(cls, "StructProperty")) {
+        const char* st = NameText(U32(U32(f + kSubFirst) + 0x2C));
+        if (!std::strcmp(st, "Vector"))
+          fmt::format_to(std::back_inserter(line), " {}=({:.4g},{:.4g},{:.4g})", name, F32(s + off), F32(s + off + 4),
+                         F32(s + off + 8));
+        else if (!std::strcmp(st, "LinearColor"))
+          fmt::format_to(std::back_inserter(line), " {}=({:.4g},{:.4g},{:.4g},{:.4g})", name, F32(s + off),
+                         F32(s + off + 4), F32(s + off + 8), F32(s + off + 12));
+        else if (!std::strcmp(st, "Color"))
+          fmt::format_to(std::back_inserter(line), " {}=#{:08X}", name, U32(s + off));
+      }
+      if (line.size() > 600) {
+        REXLOG_INFO("n1post: settings{}", line);
+        line.clear();
+      }
+    }
+  if (!line.empty()) REXLOG_INFO("n1post: settings{}", line);
+}
+
 bool SameLights(const bots::HybridLighting& a, const bots::HybridLighting& b) {
   return a.lights.size() == b.lights.size() && a.sh == b.sh && a.paths == b.paths &&
          (a.lights.empty() || !std::memcmp(a.lights.data(), b.lights.data(), a.lights.size() * sizeof(bots::HybridLight)));
@@ -1894,6 +1957,43 @@ struct LevelLight {
   bool spot;
 };
 
+bool Committed(uint32_t a, uint32_t size);
+bool SafeObject(uint32_t w);
+
+// Bourne's own character lighting (High Moon), found with n1_dle_dump (2 Dec 2026): DynamicLightEnvironmentComponent
+// .State (+0x64) -> +0x04 the environment's entry (0x340 bytes, in an array of them):
+//   +0x00 the component, +0x04 its position, +0x3C the key light (a level Point/Spot/DirectionalLightComponent) and
+//   +0x40 its colour (linear RGB, then a word not decoded yet), +0xF4 / +0x104 the level's upper / lower sky colour,
+//   +0x114 + 0x10 * i (i = 0..5) the ambient cube: +X, -X, +Y, -Y, +Z, -Z (UE3 axes), RGB then a weight word. A fresh
+//   entry's cube is the sky hemisphere (up = upper sky, down = lower sky, sides their mean); the lights the engine folds
+//   in brighten its faces. The engine only updates an entry while the character is being rendered (LastRenderTime):
+//   see n1_char_keepalive.
+struct GameEnv {
+  uint32_t key, second;
+  float key_color[3];
+  float cube[6][3];
+};
+bool ReadGameEnv(uint32_t dle, GameEnv& g) {
+  static std::unordered_map<uint32_t, Field> state_by_class;
+  const uint32_t cls = U32(dle + kClass);
+  auto it = state_by_class.find(cls);
+  if (it == state_by_class.end()) it = state_by_class.emplace(cls, FindProp(cls, "State")).first;
+  if (!it->second.ok()) return false;
+  const uint32_t state = U32(dle + it->second.offset);
+  if (!Committed(state, 0x20)) return false;
+  const uint32_t e = U32(state + 4);
+  if (!Committed(e, 0x180) || U32(e) != dle) return false;
+  g.key = U32(e + 0x3C);
+  g.second = U32(e + 0x64);
+  auto good = [](float v) { return std::isfinite(v) && v >= 0.f && v < 64.f; };
+  for (int k = 0; k < 3; ++k)
+    if (!good(g.key_color[k] = F32(e + 0x40 + 4 * k))) return false;
+  for (int i = 0; i < 6; ++i)
+    for (int k = 0; k < 3; ++k)
+      if (!good(g.cube[i][k] = F32(e + 0x114 + 0x10 * i + 4 * k))) return false;
+  return true;
+}
+
 void CharLightsBin(bots::HybridLighting& out, uint32_t stamp, const std::vector<CharEnv>& chars) {
   if (chars.empty()) return;
   std::vector<LevelLight> lights;
@@ -1925,7 +2025,80 @@ void CharLightsBin(bots::HybridLighting& out, uint32_t stamp, const std::vector<
     float att;
   };
   std::vector<Hit> hits;
+  const bool game = REXCVAR_GET(n1_char_light) != 0;
+  const float gain = float(REXCVAR_GET(n1_char_gain));
   for (const CharEnv& ce : chars) {
+    GameEnv g;
+    if (game && ReadGameEnv(ce.dle, g)) {
+      const uint32_t env = EnvIndex(out, ce.dle, stamp);
+      auto add = [&](uint32_t kind) -> bots::HybridLight& {
+        bots::HybridLight& h = out.lights.emplace_back();
+        std::memset(&h, 0, sizeof(h));
+        h.kind = kind;
+        h.flags = kLfEnabled | kLfDynamic | kLfStatic;
+        h.env = env;
+        h.sh = -1;
+        h.radius = 0, h.falloff = 2, h.outer_deg = 44;
+        for (float& v : h.mod_shadow) v = 1;
+        h.mod_fade_exp = 3, h.shadow_falloff_exp = 2;
+        return h;
+      };
+      // The game's character shader (ps/F60283253F005BD5, 2 Dec) lights a character with the key light component
+      // itself (entry +0x3C: its colour x brightness, distance falloff pow(1 - (d/r)^2, FalloffExponent), spot cone)
+      // and a second light (+0x64) the same way, plus the ambient cube. The key goes in as the environment's point
+      // light (n1 attenuates it per pixel; no spot cone yet); the second as a directional from where it is, with its
+      // falloff at the character's centre. Colours as LightsBin sends lights: LightColor / 255 x Brightness with the
+      // raw colour in `lower`, so n1 applies UE3's pow(LightColor / 255, 2.2) x Brightness (B-230).
+      auto feed_light = [&](uint32_t l, bool as_point) {
+        if (!SafeObject(l)) return;
+        const LightLayout& L = LayoutFor(l);
+        if (L.kind < 0 || L.kind > 2 || !L.l2w.ok() || !FieldB(l, L.enabled)) return;
+        float c[3] = {0, 0, 0};
+        if (L.color.ok()) L.color_l.Bytes(l, L.color, c);
+        const float b = FieldF(l, L.brightness, 1.f) * gain;
+        if (b <= 0) return;
+        const uint32_t m = l + L.l2w.offset;
+        const float pos[3] = {F32(m + 48), F32(m + 52), F32(m + 56)};
+        const float radius = FieldF(l, L.radius, 0.f), falloff = FieldF(l, L.falloff, 2.f);
+        if (as_point && L.kind != 2 && radius > 0) {
+          bots::HybridLight& h = add(0);
+          for (int k = 0; k < 3; ++k) h.pos[k] = pos[k], h.color[k] = c[k] / 255.f * b, h.lower[k] = c[k] / 255.f;
+          h.radius = radius, h.falloff = falloff;
+          return;
+        }
+        float att = 1.f, dir[3];
+        if (L.kind == 2) {
+          for (int k = 0; k < 3; ++k) dir[k] = F32(m + 4 * (8 + k));
+        } else {
+          for (int k = 0; k < 3; ++k) dir[k] = ce.center[k] - pos[k];
+          const float d2 = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+          if (radius <= 0 || d2 >= radius * radius) return;
+          att = std::pow(1.f - d2 / (radius * radius), falloff);
+        }
+        const float n = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (!(n > 0)) return;
+        bots::HybridLight& h = add(2);
+        for (int k = 0; k < 3; ++k)
+          h.axis[k] = dir[k] / n, h.color[k] = c[k] / 255.f * b * att, h.lower[k] = c[k] / 255.f;
+      };
+      feed_light(g.key, true);
+      if (g.second != g.key) feed_light(g.second, false);
+      // Ambient cube -> SH bands 0 and 1 (UE3 basis), so that n1's env_sh gives mean + D . N with D the half
+      // difference of opposite faces: c0 = mean / 0.886227, c1 = -Dy / k, c2 = Dz / k, c3 = -Dx / k, k = 0.488603 * 2pi/3.
+      bots::HybridLight& h = add(3);
+      for (int k = 0; k < 3; ++k) h.color[k] = 1.f, h.lower[k] = 1.f;
+      h.sh = int32_t(out.sh.size() / 27);
+      constexpr float kBand1 = 0.488603f * 2.0943951f;
+      for (int ch = 0; ch < 3; ++ch) {
+        float mean = 0;
+        for (int i = 0; i < 6; ++i) mean += gain * g.cube[i][ch] / 6.f;
+        const float dx = 0.5f * gain * (g.cube[0][ch] - g.cube[1][ch]), dy = 0.5f * gain * (g.cube[2][ch] - g.cube[3][ch]),
+                    dz = 0.5f * gain * (g.cube[4][ch] - g.cube[5][ch]);
+        const float v[9] = {mean / 0.886227f, -dy / kBand1, dz / kBand1, -dx / kBand1, 0, 0, 0, 0, 0};
+        out.sh.insert(out.sh.end(), v, v + 9);
+      }
+      continue;
+    }
     hits.clear();
     for (const LevelLight& x : lights) {
       const float d[3] = {ce.center[0] - x.pos[0], ce.center[1] - x.pos[1], ce.center[2] - x.pos[2]};
@@ -1987,6 +2160,98 @@ void CharLightsBin(bots::HybridLighting& out, uint32_t stamp, const std::vector<
   }
 }
 
+// n1_dle_dump: where does Bourne keep a character's lighting? Its DynamicLightEnvironmentComponent's lights have
+// Brightness 0, so the composite (UE3: an SH environment plus a directional key) must live in the component's native
+// state (UE3's "State" pointer property, FDynamicLightEnvironmentState). Logs the component's properties once, then
+// the component and the memory behind every pointer in it as words, floats and object paths every 2 s
+// (12 dumps).
+bool Committed(uint32_t a, uint32_t size) {
+  if (a < 0x40000000u || (a & 3) || uint64_t(a) + size > 0xFFFF0000ull) return false;
+  auto* heap = rex::system::kernel_memory()->LookupHeap(a);
+  rex::memory::HeapAllocationInfo info{};
+  if (!heap || !heap->QueryRegionInfo(a, &info)) return false;
+  return (info.state & rex::memory::kMemoryAllocationCommit) && info.protect &&
+         uint64_t(a) + size <= uint64_t(info.base_address) + info.region_size;
+}
+
+// IsObject reads the word after a pointer: only call it on committed memory (a float can look like a pointer).
+bool SafeObject(uint32_t w) { return Committed(w, 0x40) && IsObject(w); }
+
+void DumpWords(const std::string& tag, uint32_t a, uint32_t bytes) {
+  for (uint32_t off = 0; off < bytes; off += 16) {
+    if (!Committed(a + off, 16)) {
+      REXLOG_INFO("dledump {} +{:03X}: (not mapped)", tag, off);
+      return;
+    }
+    std::string words, floats, notes;
+    for (uint32_t i = 0; i < 4; ++i) {
+      const uint32_t w = U32(a + off + 4 * i);
+      fmt::format_to(std::back_inserter(words), " {:08X}", w);
+      fmt::format_to(std::back_inserter(floats), " {:>10.4g}", std::bit_cast<float>(w));
+      if (SafeObject(w)) fmt::format_to(std::back_inserter(notes), " [{:X}] {} {}", off + 4 * i, ClassName(w), Path(w));
+      else if (w != a && Committed(w, 16)) fmt::format_to(std::back_inserter(notes), " [{:X}] ptr", off + 4 * i);
+    }
+    REXLOG_INFO("dledump {} +{:03X}:{} |{}{}", tag, off, words, floats, notes);
+  }
+}
+
+// Bourne: DynamicLightEnvironmentComponent.State (FDynamicLightEnvironmentState*) at +0x64; the object is 0x90 bytes.
+void DumpDle(uint32_t dle, const float center[3]) {
+  static uint64_t last = 0;
+  static int dumps = 0;
+  static uint32_t last_dle = 0;
+  if (dle != last_dle) last_dle = dle, dumps = 0;  // a new level's pawn: 12 more
+  const uint64_t now = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now().time_since_epoch()).count());
+  if (!SafeObject(dle) || dumps >= 12 || now - last < 2000) return;
+  last = now;
+  ++dumps;
+  static const Field state_prop = FindProp(U32(dle + kClass), "State");
+  const uint32_t state = state_prop.ok() ? U32(dle + state_prop.offset) : 0;
+  REXLOG_INFO("dledump #{} {} at {:.0f} {:.0f} {:.0f}, State +{:X} = {:08X}", dumps, Path(dle), center[0], center[1],
+              center[2], state_prop.offset, state);
+  if (dumps == 1) DumpWords("dle", dle, 0x90);
+  if (!Committed(state, 0x40)) return;
+  DumpWords("state", state, 0x40);  // the state itself is ~0x28 bytes; heap garbage after it
+  std::vector<uint32_t> seen;
+  for (uint32_t off = 0; off < 0x40 && Committed(state + off, 4); off += 4) {
+    const uint32_t w = U32(state + off);
+    if (seen.size() >= 16 || w == state || SafeObject(w) || !Committed(w, 64) ||
+        std::find(seen.begin(), seen.end(), w) != seen.end())
+      continue;
+    seen.push_back(w);
+    DumpWords(fmt::format("state+{:X}->{:08X}", off, w), w, 0x400);
+  }
+}
+
+void W32(uint32_t address, uint32_t v) {
+  v = __builtin_bswap32(v);
+  std::memcpy(Raw(address), &v, 4);
+}
+void SetTime(uint32_t address, float t) {
+  if (F32(address) < t) W32(address, std::bit_cast<uint32_t>(t));
+}
+
+// n1_char_keepalive: UE3 updates a light environment only while its character is being rendered (the component's,
+// the environment's and the actor's LastRenderTime, which the game's renderer sets). With the game's scene drawing
+// suppressed nothing sets them, and Bourne's lighting stayed at the spawn point (2 Dec). n1 draws the character, so
+// say so.
+void KeepRendered(uint32_t component, uint32_t dle, uint32_t owner, float now) {
+  if (!(now > 0)) return;
+  if (g_off.last_render_time.ok()) SetTime(component + g_off.last_render_time.offset, now);
+  static std::unordered_map<uint32_t, Field> by_class;
+  auto field = [](uint32_t object) {
+    const uint32_t cls = U32(object + kClass);
+    auto it = by_class.find(cls);
+    if (it == by_class.end()) it = by_class.emplace(cls, FindProp(cls, "LastRenderTime")).first;
+    return it->second;
+  };
+  if (SafeObject(dle))
+    if (const Field f = field(dle); f.ok()) SetTime(dle + f.offset, now);
+  if (SafeObject(owner))
+    if (const Field f = field(owner); f.ok()) SetTime(owner + f.offset, now);
+}
+
 struct LiveState {
   std::vector<Primitive> prims;
   std::unordered_map<uint32_t, LiveComponent> components;
@@ -2024,6 +2289,25 @@ void Live(uint8_t* base) {
   }
   const FeedParts walk_parts = Parts();
   const bool envs = walk_parts.envs, chars = walk_parts.chars && !walk_parts.envs;
+  const bool keepalive = chars && REXCVAR_GET(n1_char_keepalive);
+  // The world's TimeSeconds, the clock UE3 compares LastRenderTime with (bRecentlyRendered: skeletal animation and
+  // light environments only update for components rendered in the last second). The view family's CurrentWorldTime
+  // (the camera's `time`) is the fallback.
+  float now_time = hs->cameras[hs->published.load(std::memory_order_acquire) % bots::HybridState::kCameras].time;
+  if (keepalive) {
+    uint32_t wi = 0;
+    Camera unused_cam;
+    ReadCamera(unused_cam, wi);
+    static Field time_seconds;
+    if (Readable(wi) && !time_seconds.ok()) time_seconds = FindProp(U32(wi + kClass), "TimeSeconds");
+    const float ts = time_seconds.ok() && Readable(wi) ? F32(wi + time_seconds.offset) : 0.f;
+    static int told = 0;
+    if (told < 3 && st.frame % 300 == 0) {
+      ++told;
+      REXLOG_INFO("scenefeed keepalive: WorldInfo.TimeSeconds {:.3f}, view family time {:.3f}", ts, now_time);
+    }
+    if (ts > 0) now_time = ts;
+  }
   st.char_envs.clear();
   bots::HybridScene& out = st.building;
   out.instances.clear();
@@ -2085,6 +2369,13 @@ void Live(uint8_t* base) {
         const uint32_t b = c + g_off.bounds.offset;
         for (int i = 0; i < 3; ++i)
           ce.center[i] = g_off.bounds.ok() ? F32(b + 4 * i) : F32(c + g_off.local_to_world.offset + 4 * (12 + i));
+        if (const std::string& want = REXCVAR_GET(n1_dle_dump); !want.empty()) {
+          std::string low = lc.env_path, w = want;
+          for (char& ch : low) ch = char(std::tolower(uint8_t(ch)));
+          for (char& ch : w) ch = char(std::tolower(uint8_t(ch)));
+          if (w == "*" || low.find(w) != std::string::npos) DumpDle(lc.dle, ce.center);
+        }
+        if (keepalive) KeepRendered(c, lc.dle, owner, now_time);
       }
       bots::HybridScene::Skel& sk = out.skeletal.emplace_back();
       for (int i = 0; i < 16; ++i) sk.transform[i] = F32(c + g_off.local_to_world.offset + 4 * i);
@@ -2146,6 +2437,7 @@ void Live(uint8_t* base) {
     if (!SameLights(nl, st.last_light) || post_changed) {
       nl.has_fog_post = post_changed;
       if (post_changed) st.last_fog = nl.fog, st.last_post = nl.post, st.last_materials = nl.post_materials;
+      if (post_changed) LogPost(nl);
       st.have_fog_post |= post_changed;
       st.last_light.lights = nl.lights, st.last_light.sh = nl.sh, st.last_light.paths = nl.paths;
       out.light = nl;

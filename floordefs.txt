@@ -1,0 +1,159 @@
+==== MAR_CourtyardBuilds_p.main_MC_CLR_Mat
+0: TexCoord { set: 1, u: 1.0, v: 1.0 }
+1: Tex { tex: 0, uv: Some(0) }
+2: Mask { x: 1, m: [true, false, false, false] }
+3: Un { f: "oneminus", x: 2 }
+4: Const { v: [0.35, 0.35, 0.35, 0.35], n: 0 }
+5: Const { v: [1.0, 1.0, 1.0, 1.0], n: 0 }
+6: Clamp { x: 3, lo: 4, hi: 5 }
+7: Tex { tex: 1, uv: None }
+8: Mask { x: 7, m: [true, true, true, false] }
+9: Tex { tex: 2, uv: None }
+10: Mask { x: 9, m: [true, true, true, false] }
+11: Const { v: [0.95, 0.95, 0.95, 0.95], n: 0 }
+12: Mul { a: 10, b: 11 }
+13: Mask { x: 1, m: [false, false, true, false] }
+14: Const { v: [1.5, 1.5, 1.5, 1.5], n: 0 }
+15: Mul { a: 13, b: 14 }
+16: Const { v: [0.0, 0.0, 0.0, 0.0], n: 0 }
+17: Const { v: [1.0, 1.0, 1.0, 1.0], n: 0 }
+18: Clamp { x: 15, lo: 16, hi: 17 }
+19: Lerp { a: 8, b: 12, t: 18 }
+20: Tex { tex: 3, uv: None }
+21: Mask { x: 20, m: [true, true, true, false] }
+22: Mask { x: 1, m: [false, true, false, false] }
+23: Lerp { a: 19, b: 21, t: 22 }
+24: Mul { a: 6, b: 23 }
+25: Const { v: [0.35, 0.35, 0.35, 0.35], n: 0 }
+26: Const { v: [1.0, 1.0, 1.0, 1.0], n: 0 }
+27: Clamp { x: 3, lo: 25, hi: 26 }
+28: Const { v: [10.0, 10.0, 10.0, 10.0], n: 0 }
+29: Mul { a: 21, b: 28 }
+30: Const { v: [0.6, 0.6, 0.6, 0.6], n: 0 }
+31: Desat { x: 29, pct: Some(30), w: [0.227137, 0.529523, 0.054592] }
+32: Const { v: [0.0, 0.0, 0.0, 0.0], n: 0 }
+33: Const { v: [0.8, 0.8, 0.8, 0.8], n: 0 }
+34: Clamp { x: 31, lo: 32, hi: 33 }
+35: Mul { a: 8, b: 34 }
+36: Const { v: [2.5, 2.5, 2.5, 2.5], n: 0 }
+37: Mul { a: 35, b: 36 }
+38: Mul { a: 37, b: 37 }
+39: Const { v: [3.5, 3.5, 3.5, 3.5], n: 0 }
+40: Mul { a: 10, b: 39 }
+41: Mul { a: 40, b: 40 }
+42: Lerp { a: 38, b: 41, t: 18 }
+43: Const { v: [2.0, 2.0, 2.0, 2.0], n: 0 }
+44: Mul { a: 21, b: 43 }
+45: Lerp { a: 42, b: 44, t: 22 }
+46: Mul { a: 27, b: 45 }
+47: Tex { tex: 4, uv: None }
+48: Mask { x: 47, m: [true, true, true, false] }
+49: Const { v: [0.21952, 0.21952, 1.0, 1.0], n: 3 }
+50: Mask { x: 49, m: [true, true, true, false] }
+51: Const { v: [0.97, 0.97, 0.97, 0.97], n: 0 }
+52: Mul { a: 2, b: 51 }
+53: Lerp { a: 48, b: 50, t: 52 }
+54: Const { v: [0.5, 0.5, 0.5, 0.5], n: 0 }
+55: ReflVec
+56: Tex { tex: 5, uv: Some(55) }
+57: Mask { x: 56, m: [true, true, true, false] }
+58: Mul { a: 2, b: 57 }
+59: Mul { a: 54, b: 58 }
+textures [TexRef { path: "MAR_CourtyardBuilds_p.MC_Ground_MASK", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone2_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone2b_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.dirt_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone2_NORM", normal: false }, TexRef { path: "MAR_Cubemaps_p.Courtyard_CUBE", normal: false }]
+diffuse Some(24) emissive Some(59) opacity None normal Some(53)
+==== MAR_CourtyardBuilds_p.Cobblestone_CLR_Mat
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Un { f: "oneminus", x: 1 }
+3: Mul { a: 2, b: 2 }
+4: Mul { a: 3, b: 3 }
+5: Const { v: [0.7, 0.7, 0.7, 0.7], n: 0 }
+6: Mul { a: 4, b: 5 }
+7: Mul { a: 6, b: 6 }
+8: Tex { tex: 1, uv: None }
+9: Mask { x: 8, m: [true, true, true, false] }
+10: Const { v: [0.3, 0.3, 0.3, 0.3], n: 0 }
+11: Mul { a: 9, b: 10 }
+12: Add { a: 7, b: 11 }
+13: Const { v: [25.0, 25.0, 25.0, 25.0], n: 0 }
+14: Tex { tex: 2, uv: None }
+15: Mask { x: 14, m: [true, true, true, false] }
+textures [TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone_SPEC", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(15)
+==== MAR_CourtyardBuilds_p.Cobblestone2_CLR_Mat
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Tex { tex: 1, uv: None }
+3: Mask { x: 2, m: [true, true, true, false] }
+4: Const { v: [10.0, 10.0, 10.0, 10.0], n: 0 }
+5: Mul { a: 3, b: 4 }
+6: Const { v: [0.6, 0.6, 0.6, 0.6], n: 0 }
+7: Desat { x: 5, pct: Some(6), w: [0.227137, 0.529523, 0.054592] }
+8: Const { v: [0.0, 0.0, 0.0, 0.0], n: 0 }
+9: Const { v: [0.8, 0.8, 0.8, 0.8], n: 0 }
+10: Clamp { x: 7, lo: 8, hi: 9 }
+11: Mul { a: 1, b: 10 }
+12: Const { v: [3.0, 3.0, 3.0, 3.0], n: 0 }
+13: Mul { a: 11, b: 12 }
+14: Mul { a: 13, b: 13 }
+15: Tex { tex: 2, uv: None }
+16: Mask { x: 15, m: [true, true, true, false] }
+textures [TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone2_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.dirt_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.Cobblestone2_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(16)
+==== MAR_CourtyardBuilds_p.CourtmMarbleFloor_CLR_Mat
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Const { v: [2.0, 2.0, 2.0, 2.0], n: 0 }
+3: Mul { a: 1, b: 2 }
+4: Tex { tex: 1, uv: None }
+5: Mask { x: 4, m: [true, true, true, false] }
+textures [TexRef { path: "MAR_CourtyardBuilds_p.CourtmMarbleFloor_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.CourtmMarbleFloor_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(5)
+==== MAR_CourtyardBuilds_p.metroBrickTile_CLR_Mat
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Tex { tex: 1, uv: None }
+3: Mask { x: 2, m: [true, true, true, false] }
+4: Tex { tex: 2, uv: None }
+5: Mask { x: 4, m: [true, true, true, false] }
+textures [TexRef { path: "MAR_CourtyardBuilds_p.metroBrickTile_CLR", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.metroBrickTile_SPEC", normal: false }, TexRef { path: "MAR_CourtyardBuilds_p.metroBrickTile_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(5)
+==== MAR_CourtyardBuilds_p.alleyfloor_CLR_Mat_Dup
+0: Tex { tex: 0, uv: None }
+1: Mask { x: 0, m: [true, true, true, false] }
+2: Tex { tex: 1, uv: None }
+3: Mask { x: 2, m: [true, true, true, false] }
+textures [TexRef { path: "MAR_courtyard_p.alleyfloor_CLR", normal: false }, TexRef { path: "MAR_courtyard_p.alleyfloor_NORM", normal: false }]
+diffuse Some(1) emissive None opacity None normal Some(3)
+==== MAR_courtyard_p.alleyfloor_CLR_Mat
+0: Const { v: [0.5, 0.5, 0.5, 0.5], n: 0 }
+1: Tex { tex: 0, uv: None }
+2: Mask { x: 1, m: [true, false, false, false] }
+3: Un { f: "oneminus", x: 2 }
+4: Add { a: 0, b: 3 }
+5: Tex { tex: 1, uv: None }
+6: Mask { x: 5, m: [true, true, true, false] }
+7: TexCoord { set: 1, u: 15.0, v: 15.0 }
+8: Tex { tex: 2, uv: Some(7) }
+9: Mask { x: 8, m: [true, true, true, false] }
+10: TexCoord { set: 1, u: 1.0, v: 1.0 }
+11: Tex { tex: 3, uv: Some(10) }
+12: Mask { x: 11, m: [true, false, false, false] }
+13: Lerp { a: 6, b: 9, t: 12 }
+14: Mul { a: 4, b: 13 }
+15: ReflVec
+16: Tex { tex: 4, uv: Some(15) }
+17: Mask { x: 16, m: [true, true, true, false] }
+18: Const { v: [0.1, 0.1, 0.1, 0.1], n: 0 }
+19: Mask { x: 1, m: [true, true, true, false] }
+20: Mul { a: 18, b: 19 }
+21: Mul { a: 17, b: 20 }
+22: Mask { x: 5, m: [true, false, false, false] }
+23: Add { a: 21, b: 22 }
+24: Tex { tex: 5, uv: None }
+25: Mask { x: 24, m: [true, true, true, false] }
+26: Const { v: [0.21952, 0.21952, 1.0, 1.0], n: 3 }
+27: Mask { x: 26, m: [true, true, true, false] }
+28: Lerp { a: 25, b: 27, t: 2 }
+textures [TexRef { path: "MAR_courtyard_p.alleyfloor_SPEC", normal: false }, TexRef { path: "MAR_courtyard_p.alleyfloor_CLR", normal: false }, TexRef { path: "MAR_courtyard_p.asphaultdirt_CLR", normal: false }, TexRef { path: "MAR_courtyard_p.alleyfloor_ALPHA", normal: false }, TexRef { path: "MAR_Cubemaps_p.Courtyard_CUBE", normal: false }, TexRef { path: "MAR_courtyard_p.alleyfloor_NORM", normal: false }]
+diffuse Some(14) emissive Some(21) opacity None normal Some(28)

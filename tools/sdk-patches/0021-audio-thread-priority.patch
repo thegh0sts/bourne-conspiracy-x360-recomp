@@ -1,0 +1,55 @@
+diff --git a/src/audio/audio_system.cpp b/src/audio/audio_system.cpp
+index 477d0cf..7de511f 100644
+--- a/src/audio/audio_system.cpp
++++ b/src/audio/audio_system.cpp
+@@ -31,6 +31,10 @@ REXCVAR_DEFINE_BOOL(
+     audio_worker_high_priority, true, "Audio",
+     "Run the Audio Worker thread (which runs the game's audio callback, its mixer) at the highest normal priority, "
+     "so other busy threads (shader compiles at startup, the game thread) can't starve it into underruns.");
++REXCVAR_DEFINE_BOOL(
++    audio_worker_time_critical, false, "Audio",
++    "Run the Audio Worker thread at time-critical priority, one step above audio_worker_high_priority (Windows "
++    "only). For testing sound gaps on CPUs with few cores.");
+ 
+ // As with normal Microsoft, there are like twelve different ways to access
+ // the audio APIs. Early games use XMA*() methods almost exclusively to touch
+@@ -99,6 +103,13 @@ X_STATUS AudioSystem::Setup(system::KernelState* kernel_state) {
+   if (REXCVAR_GET(audio_worker_high_priority) && worker_thread_->thread()) {
+     worker_thread_->thread()->set_priority(rex::thread::ThreadPriority::kHighest);
+   }
++#ifdef _WIN32
++  // THREAD_PRIORITY_TIME_CRITICAL (15): above "highest", still inside the process's priority class.
++  if (REXCVAR_GET(audio_worker_time_critical) && worker_thread_->thread()) {
++    worker_thread_->thread()->set_priority(15);
++    REXAPU_INFO("Audio Worker thread at time-critical priority (audio_worker_time_critical)");
++  }
++#endif
+ 
+   return X_STATUS_SUCCESS;
+ }
+diff --git a/src/audio/xma_decoder.cpp b/src/audio/xma_decoder.cpp
+index a0a178d..6d253f3 100644
+--- a/src/audio/xma_decoder.cpp
++++ b/src/audio/xma_decoder.cpp
+@@ -27,6 +27,10 @@ extern "C" {
+ }  // extern "C"
+ 
+ REXCVAR_DEFINE_BOOL(ffmpeg_verbose, false, "Audio", "Verbose FFmpeg output (debug and above)");
++REXCVAR_DEFINE_BOOL(
++    audio_xma_high_priority, false, "Audio",
++    "Run the XMA Decoder thread (which decodes the game's compressed sound for the Audio Worker) at the highest "
++    "normal priority, like audio_worker_high_priority, so busy threads on a CPU with few cores can't hold it up.");
+ 
+ // As with normal Microsoft, there are like twelve different ways to access
+ // the audio APIs. Early games use XMA*() methods almost exclusively to touch
+@@ -133,6 +137,10 @@ X_STATUS XmaDecoder::Setup(system::KernelState* kernel_state) {
+   worker_thread_->set_name("XMA Decoder");
+ 
+   worker_thread_->Create();
++  if (REXCVAR_GET(audio_xma_high_priority) && worker_thread_->thread()) {
++    worker_thread_->thread()->set_priority(rex::thread::ThreadPriority::kHighest);
++    REXAPU_INFO("XMA Decoder thread at highest priority (audio_xma_high_priority)");
++  }
+ 
+   return X_STATUS_SUCCESS;
+ }

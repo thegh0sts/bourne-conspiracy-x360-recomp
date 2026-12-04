@@ -276,16 +276,22 @@ fn fs(i: VOut, @builtin(front_facing) ff: bool) -> @location(0) vec4<f32> {
     var key_dir = g.sun_dir.xyz;
     var key_col = g.sun_col.rgb * g.sun_dir.w;
     var key_env = false;  // B-245: the key light is a light environment's directional
+    // Bourne: the baked light's three basis colours, for the lightmap specular below (zero when not lightmapped).
+    var lmc0 = vec3<f32>(0.0);
+    var lmc1 = vec3<f32>(0.0);
+    var lmc2 = vec3<f32>(0.0);
     if (!LM_ON) {
         irr = vec3<f32>(0.55);
     } else if (inst.flags == 1u) {
         irr = dir_light(i.l0, i.l1, i.l2, nts) * g.tune.z;
+        lmc0 = i.l0 * g.tune.z; lmc1 = i.l1 * g.tune.z; lmc2 = i.l2 * g.tune.z;
         sun_vis = clamp(dot(irr, vec3<f32>(0.3, 0.59, 0.11)) / max(g.tune2.y, 0.01), 0.0, 1.0);
     } else if (inst.flags == 2u) {
         let c0 = lm_sample(lm0, i.uv.zw) * inst.sc0.xyz;
         let c1 = lm_sample(lm1, i.uv.zw) * inst.sc1.xyz;
         let c2 = lm_sample(lm2, i.uv.zw) * inst.sc2.xyz;
         irr = dir_light(c0, c1, c2, nts) * g.tune.x;
+        lmc0 = c0 * g.tune.x; lmc1 = c1 * g.tune.x; lmc2 = c2 * g.tune.x;
         sun_vis = clamp(dot(irr, vec3<f32>(0.3, 0.59, 0.11)) / max(g.tune2.y, 0.01), 0.0, 1.0);
     } else {
         let hemi = mix(g.amb_dn.rgb, g.amb_up.rgb, Nw.y * 0.5 + 0.5);
@@ -354,6 +360,22 @@ fn fs(i: VOut, @builtin(front_facing) ff: bool) -> @location(0) vec4<f32> {
     if (SHADOW_RX) { shm = shadow_mod(i.inst, i.wpos, N, i.pos.xy); }
     var col = (m.diffuse * irr + m.emissive) * shm + m.diffuse * irr_post;
     col = col + dyn_s * select(vec3<f32>(1.0), shm, dyn_shadowed);
+    // Bourne: lightmap specular, decoded from the game's lightmapped pixel shaders (ps/010118741AC9974D, 2 Dec 2026):
+    // each basis direction's baked colour times pow(saturate(R . basis), SpecularPower), R the tangent-space reflection
+    // of the view about the shading normal, times the material's specular colour (and the shadow term, as diffuse). The
+    // glints on Marseille's cobbles, slabs and tiles; n1 only had the sun's specular, and the level has no sun.
+    // `BOTS_N1_ENVP=spec=0` turns it off with the rest of the specular.
+    if (!UNLIT && SPEC_ON) {
+        let R = reflect(-normalize(fi.view_ts), nts);
+        let p = max(m.spec_power, 1.0);
+        let lb0 = vec3<f32>(0.0, 0.81649658, 0.57735027);
+        let lb1 = vec3<f32>(-0.70710678, -0.40824829, 0.57735027);
+        let lb2 = vec3<f32>(0.70710678, -0.40824829, 0.57735027);
+        let ls = lmc0 * pow(max(clamp(dot(R, lb0), 0.0, 1.0), 1e-4), p)
+               + lmc1 * pow(max(clamp(dot(R, lb1), 0.0, 1.0), 1e-4), p)
+               + lmc2 * pow(max(clamp(dot(R, lb2), 0.0, 1.0), 1e-4), p);
+        col = col + m.specular * ls * g.tune.y * shm;
+    }
     if (g.tune.w > 1.5 && g.tune.w < 2.5) { col = (irr * shm + irr_post) * 0.5; }  // debug 2: the lighting alone (no material)
     if (g.tune.w > 2.5 && g.tune.w < 3.5) { col = Nw * 0.5 + 0.5; }  // debug 3: shading normal (Y-up world)
     if (g.tune.w > 3.5 && g.tune.w < 4.5) { col = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), ff); }  // debug 4: front faces green

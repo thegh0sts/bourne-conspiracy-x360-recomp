@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.12 (2026-12-05)
+
+**The Russian edition is supported** (*Конспирация Борна*, media ID 4DE6B22E), and the launcher and installer have a new look and a Russian translation. For the retail disc this is a launcher-only release: no reinstall needed (the game code is unchanged for it).
+
+### Russian edition
+- **The Russian disc installs and plays.** It isn't the retail disc with Russian files added: it's its own build of the game (`BourneRUSGame`, 9 May 2008, a month after the retail disc's, linked again), so every address the port's fixes use moved. The port now has editions (`editions/README.md`, ported from Quantum of Solace's Italian disc): the build picks the edition from `default.xex`'s SHA-256 and compiles copies of the sources and function lists with that edition's addresses (`editions/ru/sp.map`, made by `tools/edition_map.py`: all 2,391 found). Hand decisions are in `editions/ru/manual.map`: this build no longer resolves the scene depth a second time after the shadow mask, so `--msaa_off_skip_mask_depth_resolve` has nothing to do there. Function starts only this build needs (`editions/ru/sp_functions.toml`) came from its own code generation and `tools/scan_uncovered.py`.
+- **It plays in Russian** (`user_language` 12: the game's `Coalesced.RUS` and `_RUS` movies), as Quantum of Solace's Italian disc plays in Italian: no Game language setting, and the installer doesn't ask. The launcher starts in Russian; its header offers **Русский | English**, English for the launcher's own text only.
+- **Quit Game** on the main menu reads **Выход из игры**, and the achievements show their Russian names (the Russian disc's `default.xex` has them).
+- Saves work with both discs.
+
+### Launcher and installer
+- **The launcher in Russian**: every string, translated by AI like the other languages (not yet checked by native speakers). Its title and the window's title follow the launcher's language.
+- **New look**: a colour theme from the Revived key art, and a new app icon from it.
+- **The install screen follows Quantum of Solace's**: three numbered steps (game disc, install location, install), one open at a time.
+- **Windows' language picks the languages**: the install screen is in Windows' language, and so is the game when the disc has it; otherwise the installer asks for the game's language (changeable later in the launcher).
+- **Only supported discs install**: the installer reads the disc's media ID as soon as it's chosen and turns down discs the port isn't built for, asking for their media ID.
+- The Audio tab's Audio buffer setting and its note, and the launcher's "Last save" line, were in English in every language: translated.
+- **Save settings** and **Defaults** are wide enough for their text in every language.
+- A first install runs the code generation through the build (configure, then the `tbc_codegen` target), so the edition's function lists are used.
+
+### Development
+- **The native renderer is copied beside `tbc.exe` with every SDK.** Builds with the current SDK (patch 0020) left it out, and a build run from the build folder stopped with "Failed to load GPU plugin 'native'"; the installer copied it afterwards, so installs weren't affected.
+- The game's log names the edition it was built for: "... game edition int" (or `ru`).
+
+### Documentation
+- **README: Supported discs**, with each disc's media ID and languages.
+
 ## 0.3.11 (2026-12-03)
 
 A launcher-only release: no reinstall needed (the game code is unchanged).

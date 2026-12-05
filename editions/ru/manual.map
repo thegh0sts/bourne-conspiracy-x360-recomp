@@ -1,0 +1,74 @@
+# Decisions made by hand for the Russian edition, over tools/edition_map.py's own results (addresses.tsv, how
+# "by hand"): "old new", or "old -" for code this edition doesn't have. Checked 5 Dec 2026 against the decrypted
+# executables (editions/README.md).
+
+# src/msaa.cpp: the scene renderer (sub_82E58198, here 82D8E3A0) makes the same calls in the same order, but without
+# the second scene depth resolve (RHICopyToResolveTarget, returning to 82E58300): this build doesn't resolve the
+# scene depth again after the shadow mask, so --msaa_off_skip_mask_depth_resolve has nothing to skip. The non-tiled
+# SetRenderTargets call returns to 82D8E538 (its 10th call, as the 11th in the original).
+82E58300 -
+82E58360 82D8E538
+
+# default_functions_scan.toml: starts the scan found in the original's code that this build doesn't have there (its
+# code around them differs: a real function's last blr, or other code): left out. Codegen and the first runs say if
+# this build needs others (editions/README.md).
+824AFA40 -
+82F6A778 -
+8302B04C -
+82BD9078 -
+
+
+# default_functions_scan.toml: starts whose code pattern had several equal candidates (small stubs) and that
+# no neighbouring function confirmed: kept only where a second check agrees (the distance to the
+# neighbouring functions, or the class tables pointing at it), else left out; of two starts that landed on
+# the same address, the weaker is left out. tools/scan_uncovered.py finds what this build still needs
+# after its first codegen (editions/README.md).
+82319C20 -
+8231A3E8 -
+823CA3F8 823EC590
+823D4888 -
+823D4AB4 823AF59C
+8246BD40 -
+8267FB50 -
+8267FB60 -
+82685B80 826DCC58
+826E0A20 -
+826E7970 82510E78
+8275CA68 82588E70
+827A4948 82508C68
+827A63B8 8250A6D8
+827A6408 -
+827AC740 82501C80
+827BD4C0 -
+827BD510 -
+82ED22C8 -
+8335F218 831FFB58
+8275CB28 82588F30
+
+# default_functions_scan.toml: picks among several equal candidates, confirmed by the shift of the starts around them
+# (runs of stubs that moved together).
+82315670 82315660
+823195C0 82319510
+8275CC38 82589040
+8275CC48 82589050
+8275CC58 82589060
+8275CC68 82589070
+8275CC78 82589080
+8275CC88 82589090
+8275CC98 825890A0
+827AC830 82501D70
+827AC848 82501D88
+827AC858 82501D98
+827AC868 82501DA8
+827AC878 82501DB8
+827AC8B0 82501DF0
+827AC938 82501E78
+827AC948 82501E88
+827AC960 82501EA0
+827AC970 82501EB0
+827AC980 82501EC0
+827AC998 82501ED8
+
+# src/msaa.cpp: the inner pass (sub_82E537D0) only has other address constants; same length, and it still reads
+# the tiling flag (0x8365CE40, here 836369D0) at +0x48 and +0x200, which is all the hook relies on.
+82E537D0 82D89A20

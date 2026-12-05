@@ -375,6 +375,8 @@ void Texts(State& s) {
     case 4: s.label_text = u"Quitter le jeu"; s.hint_text = u"Retourner au bureau"; break;
     case 5: s.label_text = u"Salir del juego"; s.hint_text = u"Volver al escritorio"; break;
     case 6: s.label_text = u"Esci dal gioco"; s.hint_text = u"Torna al desktop"; break;
+    // Russian: only the Russian disc has it (its fonts have Cyrillic; editions/README.md).
+    case 12: s.label_text = u"Выход из игры"; s.hint_text = u"Выход на рабочий стол"; break;
     default: s.label_text = u"Quit Game"; s.hint_text = u"Exit to the desktop"; break;
   }
 }

@@ -48,11 +48,12 @@ std::string Json(const std::string& s) {
 }
 
 // The launcher's languages (XLanguage ids), so its Achievements tab can show the text in the
-// language picked there without the game being run in it first.
+// language picked there without the game being run in it first. Russian (12) is only in the
+// Russian disc's executable (editions/README.md); the retail disc's has no strings for it.
 constexpr rex::system::XLanguage kLanguages[] = {
     rex::system::XLanguage::kEnglish, rex::system::XLanguage::kGerman,
     rex::system::XLanguage::kFrench, rex::system::XLanguage::kSpanish,
-    rex::system::XLanguage::kItalian};
+    rex::system::XLanguage::kItalian, static_cast<rex::system::XLanguage>(12)};
 
 // {"1": "...", "3": "...", ...} for one string id, leaving out languages the XDBF lacks.
 std::string Translations(const rex::system::util::XdbfWrapper& xdbf, uint16_t string_id) {

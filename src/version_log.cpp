@@ -26,6 +26,9 @@
 #include <utility>
 #endif
 
+#ifndef TBC_EDITION
+#define TBC_EDITION "int"  // the game's edition this exe was built for (cmake/edition.cmake)
+#endif
 #ifndef TBC_VERSION
 #define TBC_VERSION "dev"
 #endif
@@ -134,7 +137,8 @@ void LogVersion() {
   // Read the marker once, so the linker keeps it in the exe.
   const volatile char* marker = kExeVersionMarker;
   (void)marker[0];
-  REXLOG_INFO("The Bourne Conspiracy PC {} (built {} {})", TBC_VERSION, __DATE__, __TIME__);
+  REXLOG_INFO("The Bourne Conspiracy PC {} (built {} {}), game edition {}", TBC_VERSION, __DATE__, __TIME__,
+              TBC_EDITION);
 #ifdef _WIN32
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);

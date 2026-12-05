@@ -27,6 +27,8 @@ for f in tbc_manifest.toml default_functions.toml default_functions_scan.toml ho
 done
 cp ../src/* payload/project/src/
 cp ../generated/rexglue.cmake payload/project/generated/
+# The game's editions (the build picks one from the disc's default.xex: ../editions/README.md).
+cp -r ../cmake ../editions payload/project/
 cp ../assets/keys/*.png payload/project/assets/keys/ 2>/dev/null || true
 cp ../assets/keys/qte/*.png payload/project/assets/keys/qte/ 2>/dev/null || true
 cp ../assets/ps/*.png payload/project/assets/ps/ 2>/dev/null || true

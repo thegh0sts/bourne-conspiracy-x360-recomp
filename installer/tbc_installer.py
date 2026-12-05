@@ -433,17 +433,37 @@ def xex_ids(head: bytes):
     raise InstallError(tr("Couldn't read the title ID from default.xex."))
 
 
-# The discs the port supports, by media ID (user, 5 Dec: a media ID whitelist, no file hashes). The recompiled code
-# and the port's fixes are made for that disc's executable, so another disc can't be built. Known so far: the retail
-# disc, also Pa3uk's (GitHub issue 24). Add a disc's media ID here once it's been checked.
-SUPPORTED_MEDIA_IDS = {"36BCBAA4"}
+# The discs the port supports, by media ID (user, 5 Dec: a media ID whitelist, no file hashes): its name and the
+# languages its game files have (the launcher's Game language). The recompiled code and the port's fixes are made for
+# each disc's executable (editions/README.md: the build picks the disc's edition from its default.xex), so another
+# disc can't be built. Known so far: the retail disc, also Pa3uk's (GitHub issue 24), and the Russian disc (another
+# build of the game). The Russian disc has English too, but plays in Russian only (user, 5 Dec: as Quantum of Solace's
+# Italian disc; English is only the launcher's backup language). Add a disc here once its edition is in editions/.
+GAME_LANGUAGES = ["English", "German", "French", "Spanish", "Italian"]
+SUPPORTED_DISCS = {
+    "36BCBAA4": ("Retail disc", GAME_LANGUAGES),
+    "4DE6B22E": ("Russian disc", ["Russian"]),
+}
+SUPPORTED_MEDIA_IDS = set(SUPPORTED_DISCS)
 
 
 class Disc:
-    """The disc a chosen image or folder holds, as the install screen shows it (media_id: eight hex digits)."""
+    """The disc a chosen image or folder holds, as the install screen shows it (media_id: eight hex digits), with its
+    name and languages (SUPPORTED_DISCS; the retail disc's for one that isn't listed)."""
 
     def __init__(self, title_id: int, media_id: int):
         self.title_id, self.media_id = title_id, f"{media_id:08X}"
+        self.name, self.languages = SUPPORTED_DISCS.get(self.media_id, ("", GAME_LANGUAGES))
+
+
+def game_languages(game_dir) -> list:
+    """The languages an installed game's disc has (its default.xex's media ID), for the launcher's Game language: the
+    retail disc's five when it can't be read."""
+    try:
+        with open(Path(game_dir) / "default.xex", "rb") as f:
+            return Disc(*xex_ids(f.read(0x8000))).languages
+    except (OSError, InstallError, struct.error):
+        return GAME_LANGUAGES
 
 
 def read_disc(path: Path) -> Disc:
@@ -768,7 +788,7 @@ class Installer:
         # The chosen disc must be a supported one (its media ID listed), as the install screen
         # already checked: checked again here, before anything is copied.
         disc = read_disc(self.iso)
-        self.log(f"Disc: media ID {disc.media_id} (supported)")
+        self.log(f"Disc: {disc.name}, media ID {disc.media_id} (supported); languages {', '.join(disc.languages)}")
         if xex.exists() and (self.game / "BourneGame").exists():
             try:
                 with open(xex, "rb") as f:
@@ -976,13 +996,16 @@ class Installer:
             return "--fresh "
         return ""
 
-    def codegen_first(self, command: str):
-        """The code generation before CMake configures, needed only for the first build: the project adds the
-        generated sources to the build only if generated/default/sources.cmake exists. After that the build runs it
-        itself (generated/rexglue.cmake, tbc_codegen), when its inputs changed: running it here too did it twice
-        (about 6 minutes each on a 4-thread CPU: GitHub issue 24)."""
+    def codegen_first(self, configure, command: str):
+        """The code generation, needed here only for the first build: the project adds the generated sources to the
+        build only if generated/default/sources.cmake exists. It runs as the build's own tbc_codegen target, after a
+        first configure: that configure picks the disc's edition (cmake/edition.cmake: the Russian disc is another
+        build of the game) and the manifest codegen runs on (for another edition a copy with its addresses), as in
+        007's installer. After that the build runs it itself (generated/rexglue.cmake) when its inputs changed:
+        running it here too did it twice (about 6 minutes each on a 4-thread CPU: GitHub issue 24)."""
         before = self.sources_digest()
         if before is None:
+            configure()
             self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
             self.run_logged(command)
             if self.sources_digest() is None:
@@ -1052,17 +1075,18 @@ class Installer:
         if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         self.ui.put(("progress", 0.49))
-        before = self.codegen_first(base + f'"{rexglue}" codegen tbc_manifest.toml')
-        self.ui.put(("progress", 0.55))
         fresh = self.fresh_flag(cxx)
 
         def configure():
             # Always (re)configure, so a build configured before codegen picks up the sources. rexglue_DIR too: a
             # build folder configured earlier keeps its SDK location in its cache, which wins over
-            # CMAKE_PREFIX_PATH, so a changed SDK would otherwise be ignored.
+            # CMAKE_PREFIX_PATH, so a changed SDK would otherwise be ignored. --fresh (another compiler) only the
+            # first time: later configures keep the cache.
+            nonlocal fresh
             self.status(tr("Configuring the build..."))
             self.run_logged(base + f'cmake {fresh}--preset {PRESET} {compilers}-DCMAKE_PREFIX_PATH="{prefix}" '
                                    f'-Drexglue_DIR="{prefix}/lib/cmake/rexglue"')
+            fresh = ""
 
         def build():
             self.status(tr("Building the game (compiling: this takes a while)..."))
@@ -1072,8 +1096,9 @@ class Installer:
                 prog(frac)
                 self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
             self.run_logged(base + f'cmake --build out\\build\\{PRESET}', p)
-        configure()
-        fresh = ""  # a second configure (build_and_retry) keeps the cache
+        before = self.codegen_first(configure, base + f'cmake --build out\\build\\{PRESET} --target tbc_codegen')
+        self.ui.put(("progress", 0.55))
+        configure()  # (again, after a first codegen: now with the generated sources)
         self.build_and_retry(before, configure, build)
         if not self.exe.exists():
             raise InstallError(tr("The build finished but tbc.exe wasn't produced. Click \"Open log\" for details."))
@@ -1146,9 +1171,6 @@ class Installer:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         q = shlex.quote
         self.ui.put(("progress", 0.49))
-        before = self.codegen_first(self.container_command(engine,
-                                                           f"{q(str(rexglue.resolve()))} codegen tbc_manifest.toml"))
-        self.ui.put(("progress", 0.55))
         # The cache records the compiler as the path CMake found for "clang++" in the image.
         cached = self.cached_compiler()
         fresh = "--fresh " if cached and Path(cached).name not in ("clang++",) else ""
@@ -1157,11 +1179,14 @@ class Installer:
 
         def configure():
             # The image's clang / clang++ wrappers (gcc-14's C++ headers, libstdc++ linked statically, lld), as the
-            # SDK bundle was built with; the preset names clang-20, which the image doesn't have.
+            # SDK bundle was built with; the preset names clang-20, which the image doesn't have. --fresh only the
+            # first time.
+            nonlocal fresh
             self.status(tr("Configuring the build..."))
             self.run_logged(self.container_command(
                 engine, f"cmake {fresh}--preset {PRESET} -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "
                         f"-DCMAKE_PREFIX_PATH={q(prefix)} -Drexglue_DIR={q(prefix + '/lib/cmake/rexglue')}"))
+            fresh = ""
 
         def build():
             self.status(tr("Building the game (compiling: this takes a while)..."))
@@ -1171,8 +1196,10 @@ class Installer:
                 prog(frac)
                 self.status(tr("Building the game... {percent}%", percent=f"{frac * 100:.0f}"))
             self.run_logged(self.container_command(engine, f"cmake --build out/build/{PRESET}"), p)
-        configure()
-        fresh = ""
+        before = self.codegen_first(configure, self.container_command(
+            engine, f"cmake --build out/build/{PRESET} --target tbc_codegen"))
+        self.ui.put(("progress", 0.55))
+        configure()  # (again, after a first codegen: now with the generated sources)
         self.build_and_retry(before, configure, build)
         if not self.exe.exists():
             raise InstallError(tr("The build finished but tbc.exe wasn't produced. Click \"Open log\" for details."))
@@ -1467,21 +1494,19 @@ class Section(tk.Frame):
         self.draw()
 
 
-# The game's languages (the launcher's Game language setting), all on the one disc.
-GAME_LANGUAGES = ["English", "German", "French", "Spanish", "Italian"]
-
-
 def windows_game_language():
-    """Windows' display language as one of the game's (GAME_LANGUAGES), or None when the game doesn't have it (on
-    Linux, the desktop's language from LANG)."""
+    """Windows' display language as one of the game's languages on any disc (SUPPORTED_DISCS), or None when no disc
+    has it (on Linux, the desktop's language from LANG). Whether the chosen disc has it is checked once it's read."""
     if IS_WINDOWS:
         try:
             primary = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF
         except (AttributeError, OSError):
             return None
-        return {0x09: "English", 0x07: "German", 0x0C: "French", 0x0A: "Spanish", 0x10: "Italian"}.get(primary)
+        return {0x09: "English", 0x07: "German", 0x0C: "French", 0x0A: "Spanish", 0x10: "Italian",
+                0x19: "Russian"}.get(primary)
     code = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "")[:2]
-    return {"en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian"}.get(code)
+    return {"en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
+            "ru": "Russian"}.get(code)
 
 
 class InstallView(tk.Frame):
@@ -1494,13 +1519,15 @@ class InstallView(tk.Frame):
     Languages (user, 5 Dec): Windows decides. The screen is in Windows' language (the caller sets it; English when the
     launcher doesn't have it), and the game is installed in Windows' language when the game has it. When it doesn't,
     step 1 asks for the game's language once the disc is read (game_language, the launcher's setting on a reinstall,
-    picked to start with) and stays open until one is picked; Next moves on."""
+    picked to start with) and stays open until one is picked; Next moves on. The languages are the disc's own
+    (SUPPORTED_DISCS); a disc with one (the Russian disc) needs no choice."""
 
     def __init__(self, master, on_installed=None, on_back=None, default_dir=None, iso="", game_language=None):
         super().__init__(master, bg=BG)
         self.on_installed, self.on_back = on_installed, on_back
         self.windows_language = windows_game_language()
-        self.game_language = self.windows_language or (game_language if game_language in GAME_LANGUAGES else None)
+        self.given_language = game_language  # the launcher's setting on a reinstall
+        self.game_language = None  # set once the disc is read: its languages decide
         self.q = queue.Queue()
         self.worker = None
         self.exe = self.game = None
@@ -1630,10 +1657,10 @@ class InstallView(tk.Frame):
         """Enables and ticks the sections from the disc and the location, and opens `show` if given. After the disc
         is read step 1 stays open for the game's language; Next (or a step's header) moves on (user, 5 Dec). Install
         opens while installing."""
-        disc_ok = self.disc is not None and self.game_language in GAME_LANGUAGES  # the disc read, its language known
+        disc_ok = self.disc is not None and self.game_language in self.disc.languages  # the disc read, its language known
         dir_ok = not self.location_problems
         self.s_disc.set(enabled=not self.installing, done=disc_ok,
-                        summary=f"{tr('Media ID {id}', id=self.disc.media_id)} · "
+                        summary=f"{tr(self.disc.name)} · {tr('Media ID {id}', id=self.disc.media_id)} · "
                                 f"{self._language_name(self.game_language)}" if disc_ok else "")
         self.s_dir.set(enabled=disc_ok and not self.installing, done=disc_ok and dir_ok,
                        summary=("" if dir_ok else "✗ ") + short_path(self.dir_var.get(), 60))
@@ -1736,29 +1763,40 @@ class InstallView(tk.Frame):
         self.disc = disc
         for w in self.choice_row.winfo_children():
             w.destroy()
-        disc_line = tr("Disc: {game} (media ID {id})", game=APP_NAME, id=disc.media_id)
-        if self.windows_language:
+        disc_line = tr("Disc: {game} (media ID {id})", game=f"{APP_NAME}, {tr(disc.name)}", id=disc.media_id)
+        languages = disc.languages
+        if len(languages) == 1:
+            # A one-language disc (the Russian disc): always its language, nothing to choose.
+            self.game_language = languages[0]
+            self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
+                "The game will be installed in {language}, the disc's language.",
+                language=self._language_name(languages[0])))
+            self.update_sections(show=self.s_dir)
+            return
+        windows = self.windows_language if self.windows_language in languages else None
+        self.game_language = windows or (self.given_language if self.given_language in languages else None)
+        if windows:
             # Windows' language decides: no choice to make, so on to the install location.
             self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
                 "The game will be installed in {language}, your Windows language (you can change it later in the "
-                "launcher).", language=self._language_name(self.windows_language)))
+                "launcher).", language=self._language_name(windows)))
             self.update_sections(show=self.s_dir)
             return
         # Windows' language isn't one of the game's: the player picks, and step 1 stays open until they have.
         self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
             "Your Windows language isn't one the game has. Pick the language to install (you can change it later in "
             "the launcher)."))
-        names = [self._language_name(n) for n in GAME_LANGUAGES]
+        names = [self._language_name(n) for n in languages]
         toggle_group(self.choice_row, PANEL, names,
-                     lambda: GAME_LANGUAGES.index(self.game_language) if self.game_language in GAME_LANGUAGES else -1,
+                     lambda: languages.index(self.game_language) if self.game_language in languages else -1,
                      self._game_language_picked).pack(fill="x")
         flat_button(self.choice_row, PANEL, tr("Next"), lambda: self._next(self.s_dir)).pack(anchor="e", pady=(8, 0))
         self.update_sections(show=self.s_disc)
 
     def _game_language_picked(self, i):
         """The game's language picked under the disc: kept for the install (the launcher's Game language)."""
-        if not self.installing:
-            self.game_language = GAME_LANGUAGES[i]
+        if not self.installing and self.disc is not None:
+            self.game_language = self.disc.languages[i]
             self.update_sections(show=self.s_disc)
 
     # the location ---------------------------------------------------------
@@ -1963,10 +2001,10 @@ def make_root(title):
 
 
 if __name__ == "__main__":
-    r = make_root(f"{APP_NAME} - Install & Play")
-    r.geometry("760x720")
     import launcher_text
     launcher_text.set_language(launcher_text.system_language())  # the installer speaks Windows' language
+    r = make_root(tr("The Bourne Conspiracy - Install & Play"))  # after: the window's title in that language
+    r.geometry("760x720")
     v = InstallView(r)
     v.pack(fill="both", expand=True)
     r.mainloop()

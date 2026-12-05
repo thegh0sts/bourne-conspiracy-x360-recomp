@@ -1,0 +1,50 @@
+# Function starts only the Russian edition needs, added to codegen's includes after ours (cmake/edition.cmake,
+# editions/README.md).
+
+[functions]
+# Codegen 5 Dec 2026: "UnresolvedCall: b 0x830FDD00 from 0x830F8E94 - target not in any function". A this-adjust thunk
+# (addi r3,r3,-4; b) tail-calls this small function (r3's count at +8, plus one), which isn't in .pdata. The retail
+# disc has the same code at 830F6638, which its analyzer reached on its own.
+0x830FDD00 = { name = "sub_830FDD00" }
+
+# tools/scan_uncovered.py on this edition's first codegen (5 Dec 2026): 298 uncovered starts, 248 of them the static
+# initialisers at the end of .text (as on the retail disc), and 50 more, which no generated function covers and which
+# follow a return, a jump or padding. 16 of those are the same leftovers the retail disc's codegen has (its 18 others:
+# 8 pairs of a lone b stub and the code after it, right after a function, plus 2), which the game runs without: left
+# out (listed as function starts, a pair splits the stub from its own branch target, and the build fails with "use of
+# undeclared label"). These 34 are only this edition's: among them the small stubs whose retail counterparts
+# manual.map left out (several identical candidates).
+0x824DE698 = { name = "sub_824DE698" }
+0x824DE6B8 = { name = "sub_824DE6B8" }
+0x824DEE88 = { name = "sub_824DEE88" }
+0x825019D0 = { name = "sub_825019D0" }
+0x82506BD8 = { name = "sub_82506BD8" }
+0x8250A728 = { name = "sub_8250A728" }
+0x8267DAF0 = { name = "sub_8267DAF0" }
+0x8267DB00 = { name = "sub_8267DB00" }
+0x8267FBC0 = { name = "sub_8267FBC0" }
+0x826D4560 = { name = "sub_826D4560" }
+0x826D5978 = { name = "sub_826D5978" }
+0x826D5988 = { name = "sub_826D5988" }
+0x826DCE68 = { name = "sub_826DCE68" }
+0x82740570 = { name = "sub_82740570" }
+0x829673D0 = { name = "sub_829673D0" }
+0x82971280 = { name = "sub_82971280" }
+0x82A7BA18 = { name = "sub_82A7BA18" }
+0x82A82480 = { name = "sub_82A82480" }
+0x82A86468 = { name = "sub_82A86468" }
+0x82AFCD14 = { name = "sub_82AFCD14" }
+0x82EA1D20 = { name = "sub_82EA1D20" }
+0x82EA8D10 = { name = "sub_82EA8D10" }
+0x82EA8DBC = { name = "sub_82EA8DBC" }
+0x82ED3120 = { name = "sub_82ED3120" }
+0x82F16B00 = { name = "sub_82F16B00" }
+0x82F6B570 = { name = "sub_82F6B570" }
+0x8302BC64 = { name = "sub_8302BC64" }
+0x830A2730 = { name = "sub_830A2730" }
+0x830A2768 = { name = "sub_830A2768" }
+0x830F66B8 = { name = "sub_830F66B8" }
+0x830F78A8 = { name = "sub_830F78A8" }
+0x830F78E8 = { name = "sub_830F78E8" }
+0x832D4CEC = { name = "sub_832D4CEC" }
+0x83360DB0 = { name = "sub_83360DB0" }

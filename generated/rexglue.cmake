@@ -5,6 +5,12 @@
 # Otherwise, the version of the SDK that generated this file is used.
 set(REXSDK_VERSION "" CACHE STRING "Override SDK version (leave empty for default)")
 
+# The manifest codegen runs on: cmake/edition.cmake sets it (a copy in generated/edition/ for another edition of
+# the game); edited by hand, not by rexglue.
+if(NOT TBC_CODEGEN_MANIFEST)
+    set(TBC_CODEGEN_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/tbc_manifest.toml")
+endif()
+
 # Find SDK
 set(REXSDK_DIR "" CACHE PATH "Path to rexglue-sdk source tree")
 if(REXSDK_DIR)
@@ -117,7 +123,7 @@ endmacro()
 add_custom_command(
     OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
            ${REXGLUE_ENTRYPOINT_GENERATED_SOURCES}
-    COMMAND $<TARGET_FILE:rex::rexglue> codegen ${CMAKE_CURRENT_SOURCE_DIR}/tbc_manifest.toml
+    COMMAND $<TARGET_FILE:rex::rexglue> codegen ${TBC_CODEGEN_MANIFEST}
     DEPFILE "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.d"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Generating recompiled code for tbc"

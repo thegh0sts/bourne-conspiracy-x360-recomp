@@ -33,10 +33,10 @@ import tbc_reticle
 import xex_achievements
 from launcher_text import tr, tr_label
 from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_EXE_NAME, LAUNCHER_HOME,
-                           InstallView, data_home, desktop_dir, install_info_path, make_root, open_path,
-                           shortcut_path, shortcut_target, start_game, write_shortcut)
+                           InstallView, data_home, desktop_dir, game_languages, install_info_path, make_root,
+                           open_path, shortcut_path, shortcut_target, start_game, write_shortcut)
 
-VERSION = "0.3.11"
+VERSION = "0.3.12"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -59,8 +59,41 @@ GAME_VERSION = "0.3.10"
 # mouse (controllers off: --input_backend none). Saved as the choice, with "kbm" following it.
 INPUT_DEVICES = ["Controller", "Keyboard and mouse"]
 FPS_COUNTER = ["Off", "FPS", "Detailed (GPU, CPU, memory)"]
-# The game's languages (the disc has these five): the runtime's user_language, an XLanguage id.
-LANGUAGES = {"English": 1, "German": 3, "French": 4, "Spanish": 5, "Italian": 6}
+# The game's languages: the runtime's user_language, an XLanguage id. The retail disc has the first five, the Russian
+# disc English and Russian (tbc_installer.SUPPORTED_DISCS; its build reads Coalesced.RUS at 12, editions/README.md).
+LANGUAGES = {"English": 1, "German": 3, "French": 4, "Spanish": 5, "Italian": 6, "Russian": 12}
+
+
+def disc_languages(info):
+    """The installed disc's languages (tbc_installer.SUPPORTED_DISCS): the retail disc's five, the Russian disc's
+    Russian alone (user, 5 Dec: it plays in Russian; English only as the launcher's backup, below)."""
+    return game_languages(info.get("game", "")) if info else list(LANGUAGES)[:5]
+
+
+def game_language(s, info):
+    """The game's language: the one chosen (installer, Game language) when the disc has several, else its only one."""
+    langs = disc_languages(info)
+    return s.get("language") if s.get("language") in langs else langs[0]
+
+
+def launcher_choices(s, info):
+    """The launcher's languages in its header. A disc with one language that isn't English (the Russian disc): that
+    language, with English as a backup for the launcher's text only, never the game's (as Quantum of Solace's Italian
+    disc, user 5 Dec). Otherwise "same" (as the game) and each of the launcher's languages."""
+    langs = disc_languages(info)
+    code = launcher_text.GAME_LANGUAGE_CODE.get(langs[0])
+    if len(langs) == 1 and code != "en" and code in launcher_text.LANGUAGE_CODES:
+        return [code, "en"]
+    return ["same"] + list(launcher_text.LANGUAGE_CODES)
+
+
+def launcher_language(s, info):
+    """The launcher's language: the header's pick when this disc offers it, else its first choice, as a code."""
+    choices = launcher_choices(s, info)
+    pick = s.get("launcher_language", "same")
+    if pick not in choices:
+        pick = choices[0]
+    return launcher_text.resolve(pick, game_language(s, info) if info else None)
 
 # The settings screen's tabs, top to bottom.
 TABS = ("Game files", "Display", "Graphics", "Audio", "Camera", "Controls", "Saves", "Achievements", "Credits")
@@ -1076,7 +1109,7 @@ MISSION_NAMES = {1: "Dangerous Beginning", 2: "Shipyard Infiltration", 3: "Assas
                  4: "Eliminate Divandelen", 5: "Escape the Embassy", 6: "Silence Rurik", 7: "Castel Fight",
                  8: "Paris Chase", 9: "Disarm Renard", 10: "Survive the Professor", 11: "Treadstone Safehouse"}
 # The launcher's language as the game's language ids (XLanguage), for the achievement list's names.
-XLANGUAGE = {"en": 1, "de": 3, "fr": 4, "es": 5, "it": 6}
+XLANGUAGE = {"en": 1, "de": 3, "fr": 4, "es": 5, "it": 6, "ru": 12}
 
 
 def read_checkpoint(folder: Path):
@@ -1697,13 +1730,15 @@ class SlimScrollbar(tk.Canvas):
         self.draw()
 
 
-def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
+def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1, uniform=True):
     """A toggle button group: joined buttons, one per label, the current one lit, sharing the control column
     equally; more than per_row wrap to another row. current() gives the lit button's index, choose(i) picks one;
     redrawn whenever var changes. Click a button, or Left/Right when the group has focus (Space moves to the next
     one). The returned frame's set_labels(labels) replaces the buttons (lists that change with other settings).
     width: each button's width in characters, 1 in the settings (the grid stretches the group to the control
-    column); more where the group sits at its own size (the launcher language, top right: 5, as 007's)."""
+    column); more where the group sits at its own size (the launcher language, top right: 5, as 007's).
+    uniform: every button as wide as the widest (the settings); False gives each its own width, at least width and
+    enough for its text (the launcher language: "Русский" among two-letter codes)."""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
                       highlightcolor=FOCUS, takefocus=1)
     buttons = []
@@ -1730,12 +1765,14 @@ def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
         new = list(new)
         cols = min(per_row, len(new)) or 1
         for c in range(per_row):
-            holder.columnconfigure(c, weight=1 if c < cols else 0, uniform="buttons" if c < cols else "")
+            holder.columnconfigure(c, weight=1 if c < cols else 0, uniform="buttons" if c < cols and uniform else "")
         for i, label in enumerate(new):
             row, col = divmod(i, cols)
             # the last button of a short last row takes the rest of the row
             span = cols - col if i == len(new) - 1 else 1
-            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=width, pady=2, cursor="hand2")
+            # width is a fixed size in Tk, not a minimum: without uniform, a longer label gets room for its text.
+            w = width if uniform else max(width, len(label) + 2)
+            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=w, pady=2, cursor="hand2")
             b.grid(row=row, column=col, columnspan=span, sticky="nsew", padx=(1 if col else 0, 0),
                    pady=(1 if row else 0, 0))
             b.bind("<Button-1>", lambda _, i=i: pick(i))
@@ -1804,7 +1841,7 @@ def render_label(value):
 # Button texts for the settings shown as button groups: shorter than the saved values (which stay as they were,
 # so existing settings keep working). Translated with tr_label.
 CHOICE_LABELS = {
-    "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT"},
+    "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT", "Russian": "RU"},
     "render_threads": {RENDER_THREADS[1]: "1"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "SMAA"},
@@ -1840,6 +1877,7 @@ class SettingsView(tk.Frame):
         super().__init__(master, bg=BG)
         self.info = info
         self.s = dict(settings) if settings else load_settings()
+        self.s["language"] = game_language(self.s, info)  # a one-language disc: always its language
         self.on_language = on_language
         self.vars = {}
         self.combos = {}  # each list setting's control (button group or drop-down)
@@ -1855,18 +1893,23 @@ class SettingsView(tk.Frame):
 
         head = tk.Frame(self, bg=BG)
         head.pack(fill="x", padx=28, pady=(20, 4))
-        tk.Label(head, text=APP_NAME.upper(), font=("Segoe UI", 22, "bold"), fg=ACCENT, bg=BG).pack(side="left")
+        tk.Label(head, text=tr(APP_NAME.upper()), font=("Segoe UI", 22, "bold"), fg=ACCENT, bg=BG).pack(side="left")
         tk.Label(head, text="PC PORT", font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="left", anchor="s", padx=(12, 0), pady=(0, 6))
-        # The launcher's language, top right: a button group, Game (as the game's language) or one of the five by its
-        # code (EN DE FR ES IT).
-        choices = ["same"] + list(launcher_text.LANGUAGE_CODES)
-        names = [tr("Game")] + [c.upper() for c in launcher_text.LANGUAGE_CODES]
+        # The launcher's language, top right: a button group, Game (as the game's language) or one of the launcher's
+        # languages by its code (EN DE FR ES IT RU). The Russian disc: RU | EN, EN for the launcher's text only
+        # (launcher_choices).
+        choices = launcher_choices(self.s, info)
+        # The Russian disc's two (its language and English) by their own names: Русский | English (user, 5 Dec). The
+        # retail disc's row by codes, to keep it short: Game | EN DE FR ES IT RU.
+        full = "same" not in choices
+        names = [tr("Game") if c == "same" else launcher_text.NATIVE_NAMES.get(c, c.upper()) if full else c.upper()
+                 for c in choices]
         current = self.s.get("launcher_language", "same")
-        self.vars["launcher_language"] = tk.StringVar(value=current if current in choices else "same")
+        self.vars["launcher_language"] = tk.StringVar(value=current if current in choices else choices[0])
         button_group(head, BG, names, lambda: choices.index(self.vars["launcher_language"].get()),
                      lambda i: self._launcher_language(choices[i]), self.vars["launcher_language"],
-                     per_row=len(names), width=5).pack(side="right", anchor="s")
+                     per_row=len(names), width=5, uniform=False).pack(side="right", anchor="s")
         tk.Label(head, text=tr("Launcher language"), font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="right", anchor="s", padx=(16, 6), pady=(0, 2))
         tk.Label(head, text=tr("Launcher {version}", version=VERSION), font=("Segoe UI", 9), fg=DIM, bg=BG
@@ -1989,9 +2032,13 @@ class SettingsView(tk.Frame):
                          "missing.", n=auto_render_threads()))
 
         box = self._page("Audio")
-        self._choice(box, 0, "language", "Game language", list(LANGUAGES))
-        note(box, 1, "The game's voices, subtitles and text, all in this language (each language has only its own "
-                     "voices and subtitles). The achievement names follow it too.")
+        # The installed disc's languages; a disc with one (the Russian disc) has no row: the game is always in it.
+        if len(disc_languages(self.info)) > 1:
+            self._choice(box, 0, "language", "Game language", disc_languages(self.info))
+            note(box, 1, "The game's voices, subtitles and text, all in this language (each language has only its "
+                         "own voices and subtitles). The achievement names follow it too.")
+        else:
+            self.vars["language"] = tk.StringVar(value=self.s["language"])
         # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
         # language "Same as game", the whole launcher follows it too.
         self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
@@ -2111,12 +2158,15 @@ class SettingsView(tk.Frame):
         tk.Button(foot, text=tr("Play"), width=16, command=self.play, font=("Segoe UI", 13, "bold"), bg=ACCENT,
                   fg=ON_ACCENT, activebackground=ACCENT_HOVER, activeforeground=ON_ACCENT, bd=0, pady=8
                   ).pack(side="left")
-        tk.Button(foot, text=tr("Save settings"), width=13, command=self.save, font=("Segoe UI", 12), bd=0, pady=8,
+        # Widths in characters, wide enough for the longest translation (Russian).
+        tk.Button(foot, text=tr("Save settings"), width=max(13, len(tr("Save settings")) + 2), command=self.save,
+                  font=("Segoe UI", 12), bd=0, pady=8,
                   fg=FG, bg=FIELD_BG, activebackground=FIELD_HOVER, activeforeground=FG,
                   highlightthickness=1, highlightbackground=ACCENT).pack(side="left", padx=(10, 0))
         tk.Button(foot, text=tr("Quit"), width=10, command=self.quit_launcher, font=("Segoe UI", 12),
                   bd=0, pady=8).pack(side="left", padx=10)
-        tk.Button(foot, text=tr("Defaults"), width=10, command=self.reset, font=("Segoe UI", 11),
+        tk.Button(foot, text=tr("Defaults"), width=max(10, len(tr("Defaults")) + 2), command=self.reset,
+                  font=("Segoe UI", 11),
                   bd=0, pady=6).pack(side="right")
         v = self.vars["close_on_play"] = tk.BooleanVar(value=self.s["close_on_play"])
         slide_switch(foot, v, BG).pack(side="right", padx=(6, 10))
@@ -2440,7 +2490,9 @@ class SettingsView(tk.Frame):
 
     def reset(self):
         for k, v in self.vars.items():
-            if k not in ("render_scale", "launcher_language"):  # Defaults keeps the launcher's language
+            if k == "language":  # the disc's default: English, or the only language a one-language disc has
+                v.set(game_language(dict(DEFAULTS), self.info))
+            elif k not in ("render_scale", "launcher_language"):  # Defaults keeps the launcher's language
                 v.set(DEFAULTS[k])
         self.vars["render_scale"].set(DEFAULTS["render_scale"])
 
@@ -2451,7 +2503,9 @@ class SettingsView(tk.Frame):
         folder = user_data_dir(self.info) / "achievements"
         try:
             lists = sorted(folder.glob("*-list.json")) if folder.is_dir() else []
-            current = bool(lists) and all("names" in a for a in
+            # Names in the game's language too: a list read from the retail disc has no Russian (the Russian disc).
+            wanted = str(LANGUAGES.get(game_language(self.s, self.info), 1))
+            current = bool(lists) and all(wanted in a.get("names", {}) for a in
                                           json.loads(lists[0].read_text(encoding="utf-8")).get("achievements", []))
         except (OSError, ValueError, AttributeError):
             current = False
@@ -2903,8 +2957,7 @@ class Launcher:
         self.root.minsize(900, 660)
         self.view = None
         s = load_settings()
-        launcher_text.set_language(launcher_text.resolve(s.get("launcher_language", "same"),
-                                                         s.get("language") if load_install() else None))
+        launcher_text.set_language(launcher_language(s, load_install()))
         info = load_install()
         if info:
             threading.Thread(target=repair_launcher_and_shortcut, args=(info,), daemon=True).start()
@@ -2914,6 +2967,9 @@ class Launcher:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def _swap(self, view):
+        # The window's title in the launcher's language, set again each time a screen is drawn (the language can
+        # change: RU | EN, a reinstall in Windows' language).
+        self.root.title(tr(APP_NAME))
         if self.view:
             self.view.destroy()
         self.view = view
@@ -2926,7 +2982,7 @@ class Launcher:
 
     def _relabel(self, info, s, saved):
         """The launcher in another language: the settings screen drawn again with the settings as they stood."""
-        launcher_text.set_language(launcher_text.resolve(s.get("launcher_language", "same"), s.get("language")))
+        launcher_text.set_language(launcher_language(s, info))
         self.show_settings(info, settings=s, saved=saved)
 
     def show_install(self, first_time=False, iso="", folder=None, game_language=None):
@@ -2937,7 +2993,10 @@ class Launcher:
         # The game's language in step 1: the launcher's setting once installed (a first install starts in Windows'
         # language). The install screen itself is in Windows' language (user, 5 Dec): no language picker there.
         game_language = game_language or (s.get("language") if info else None)
-        launcher_text.set_language(launcher_text.system_language())
+        # A reinstall of a one-language disc (the Russian disc) in its language, as 007's Italian disc.
+        langs = disc_languages(info) if info else []
+        code = launcher_text.GAME_LANGUAGE_CODE.get(langs[0]) if len(langs) == 1 else None
+        launcher_text.set_language(code if code in launcher_text.LANGUAGE_CODES else launcher_text.system_language())
         view = InstallView(self.root, on_installed=self.installed, on_back=back, default_dir=default, iso=iso,
                            game_language=game_language)
         if folder:
@@ -2949,9 +3008,7 @@ class Launcher:
     @staticmethod
     def _launcher_language():
         """Back from the install screen (which is in Windows' language): the launcher's own language again."""
-        s = load_settings()
-        launcher_text.set_language(launcher_text.resolve(s.get("launcher_language", "same"),
-                                                         s.get("language") if load_install() else None))
+        launcher_text.set_language(launcher_language(load_settings(), load_install()))
 
     def _link_locate(self, view):
         link_button(view, tr("Already installed? Locate tbc.exe..."), self.locate).pack(anchor="w", padx=28, pady=(8, 0))

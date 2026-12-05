@@ -13,7 +13,8 @@ import json
 import struct
 from pathlib import Path
 
-LANGUAGE_IDS = (1, 3, 4, 5, 6)  # English, German, French, Spanish, Italian (XLanguage)
+# English, German, French, Spanish, Italian, Russian (XLanguage). Russian is only in the Russian disc's default.xex.
+LANGUAGE_IDS = (1, 3, 4, 5, 6, 12)
 
 # ---------------------------------------------------------------------------------------------
 # AES-128 decryption (FIPS-197), table-driven.

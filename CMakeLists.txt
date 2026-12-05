@@ -5,12 +5,17 @@
 cmake_minimum_required(VERSION 3.25)
 # The release number. Shown in the log's first line (version_log.cpp); keep it the same as VERSION in
 # installer/tbc_launcher.py.
-project(tbc VERSION 0.3.11 LANGUAGES CXX)
+project(tbc VERSION 0.3.12 LANGUAGES CXX)
 # The release name, which can carry a suffix CMake's VERSION can't (0.2.4-1).
-set(TBC_RELEASE "0.3.11")
+set(TBC_RELEASE "0.3.12")
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# The game's edition (the disc it's built for: editions/README.md), picked from default.xex. Before rexglue.cmake:
+# it says which manifest codegen runs on.
+include(cmake/edition.cmake)
+tbc_edition_setup(sp tbc_manifest.toml)
 
 include(generated/rexglue.cmake)
 
@@ -47,6 +52,8 @@ set(TBC_SOURCES
     src/kbm_move.cpp
     src/osd.cpp
 )
+# Another edition than the original: its copies of the sources, with its addresses.
+tbc_edition_sources(TBC_SOURCES)
 
 if(WIN32)
     add_executable(tbc WIN32 ${TBC_SOURCES})
@@ -59,6 +66,10 @@ endif()
 # back to fsr without it; fsr and cas are the SDK's own shaders. So it's left out of the game folder,
 # and copies left there by earlier builds are removed (GitHub issue 24). An older SDK imports it at
 # start-up: then it's still copied. The stock SDK download doesn't have it at all.
+# The SDK's bin folder (its DLLs: FidelityFX below, the native renderer further down). Set for every SDK: it was set
+# only on the older-SDK branch below, so builds with SDK patch 0020 didn't copy the native renderer (the installer
+# copied it afterwards; a developer build failed with "Failed to load GPU plugin 'native'").
+get_filename_component(TBC_SDK_BIN "${rexglue_DIR}/../../../bin" ABSOLUTE)
 file(STRINGS "${rexglue_DIR}/rexglue_helpers.cmake" TBC_FFX_OPTIONAL REGEX "REXGLUE_COPY_FIDELITYFX")
 if(TBC_FFX_OPTIONAL)
     set(REXGLUE_COPY_FIDELITYFX OFF)
@@ -68,6 +79,7 @@ endif()
 # (the SDK is built without its Xenos plugin, tools\sdk-patches\0018).
 rexglue_setup_target(tbc)
 target_compile_definitions(tbc PRIVATE TBC_VERSION="${TBC_RELEASE}")
+tbc_edition_include_dirs(tbc)
 
 if(WIN32 AND TBC_FFX_OPTIONAL)
     # Leftovers of earlier builds in the game folder: the FidelityFX DLLs, and the Xenos plugin (0.3.8).
@@ -79,7 +91,6 @@ if(WIN32 AND TBC_FFX_OPTIONAL)
             $<TARGET_FILE_DIR:tbc>/rexgpu-xenosrd.dll
         COMMENT "Removing unused DLLs from earlier builds")
 elseif(WIN32)
-    get_filename_component(TBC_SDK_BIN "${rexglue_DIR}/../../../bin" ABSOLUTE)
     file(GLOB TBC_FFX_DLLS "${TBC_SDK_BIN}/amd_fidelityfx_dx12*.dll")
     if(TBC_FFX_DLLS)
         add_custom_command(TARGET tbc POST_BUILD
@@ -133,7 +144,10 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/assets/ps")
 endif()
 # Shipped shader refs (assets/pipelines/565507D4.refs, tools/shader_refs/make_refs.bat) go beside it as pipelines/:
 # the native renderer rebuilds those shaders and pipelines from the player's own disc files at the first start.
+# An edition with its own shader refs (editions/<name>/565507D4.refs) gets those instead.
 if(EXISTS "${CMAKE_SOURCE_DIR}/assets/pipelines")
+    tbc_edition_refs_command(TBC_EDITION_REFS "$<TARGET_FILE_DIR:tbc>/pipelines")
     add_custom_command(TARGET tbc POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/pipelines" "$<TARGET_FILE_DIR:tbc>/pipelines")
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/pipelines" "$<TARGET_FILE_DIR:tbc>/pipelines"
+        ${TBC_EDITION_REFS})
 endif()

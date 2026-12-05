@@ -15,7 +15,19 @@ A native Windows port of *Robert Ludlum's The Bourne Conspiracy* (Xbox 360, titl
 - Windows 10/11, x64, with a graphics card and driver that support Vulkan. (Linux: an experimental build, `BourneConspiracy-linux-x86_64`, is on the releases page.)
 - A CPU with **6 or more threads** recommended (a modern 6-core, or a 4-core with Hyper-Threading). **4 threads works:** a player on an Intel Core i5-2550K holds 30 FPS, but the first install takes about 20 minutes (the game is built on your PC) and there can be short sound dropouts just after a level loads. If you hear them, set **Audio buffer** to **Large** in the launcher's Audio tab. CPUs with 2 threads aren't supported.
 - Your own Xbox 360 disc image of the game, as an `.iso` file: the installer reads the game straight from it, so there's nothing to extract by hand. If you've already extracted your disc (with extract-xiso, say), you can choose that folder instead.
+- One of the **supported discs** below.
 - An internet connection for the first install, if the C++ build tools aren't on your PC yet (the installer downloads them), and some free disk space for the game files and the build.
+
+## Supported discs
+
+The port is built for each disc's own game code, so the installer checks the disc's **media ID** (it shows it as soon as you choose your disc image) and installs only the discs listed here.
+
+| Disc | Media ID | Game language | Launcher language |
+| --- | --- | --- | --- |
+| Retail disc (region-free) | `36BCBAA4` | English, German, French, Spanish or Italian: picked at install (Windows' language when the disc has it), changeable in the launcher | Any of the launcher's languages |
+| Russian edition (*Конспирация Борна*) | `4DE6B22E` | Russian | Russian, with English as a backup |
+
+The Russian edition is its own build of the game (a month newer than the retail disc), so the port is built for it separately ([editions/README.md](editions/README.md)). Saves work with both. If your disc shows another media ID, open an issue with it so it can be added.
 
 ## Install
 

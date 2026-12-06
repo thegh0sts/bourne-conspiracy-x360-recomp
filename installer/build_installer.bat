@@ -73,7 +73,7 @@ echo Installing PyInstaller (first time only) ...
 python -m pip install --upgrade pyinstaller || goto :fail
 
 echo Building the installer ...
-python -m PyInstaller --noconfirm --onefile --windowed --name BourneConspiracy --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." tbc_launcher.py || goto :fail
+python -m PyInstaller --noconfirm --onefile --windowed --name BourneConspiracy --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." --add-data "art;art" tbc_launcher.py || goto :fail
 
 echo.
 echo Done: %~dp0dist\BourneConspiracy.exe

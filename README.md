@@ -24,8 +24,8 @@ The port is built for each disc's own game code, so the installer checks the dis
 
 | Disc | Media ID | Game language | Launcher language |
 | --- | --- | --- | --- |
-| Retail disc (region-free) | `36BCBAA4` | English, German, French, Spanish or Italian: picked at install (Windows' language when the disc has it), changeable in the launcher | Any of the launcher's languages |
-| Russian edition (*Конспирация Борна*) | `4DE6B22E` | Russian | Russian, with English as a backup |
+| Retail disc (region-free) | `36BCBAA4` | English, French, German, Spanish or Italian: picked at install (Windows' language to start with; reinstall to change it) | The game's language |
+| Russian edition (*Конспирация Борна*) | `4DE6B22E` | Russian (the disc's English files aren't used) | Russian |
 
 The Russian edition is its own build of the game (a month newer than the retail disc), so the port is built for it separately ([editions/README.md](editions/README.md)). Saves work with both. If your disc shows another media ID, open an issue with it so it can be added.
 

@@ -438,8 +438,8 @@ def xex_ids(head: bytes):
 # each disc's executable (editions/README.md: the build picks the disc's edition from its default.xex), so another
 # disc can't be built. Known so far: the retail disc, also Pa3uk's (GitHub issue 24), and the Russian disc (another
 # build of the game). The Russian disc has English too, but plays in Russian only (user, 5 Dec: as Quantum of Solace's
-# Italian disc; English is only the launcher's backup language). Add a disc here once its edition is in editions/.
-GAME_LANGUAGES = ["English", "German", "French", "Spanish", "Italian"]
+# Italian disc; its English is ignored, user 6 Dec). Add a disc here once its edition is in editions/.
+GAME_LANGUAGES = ["English", "French", "German", "Spanish", "Italian"]  # the retail disc's (user, 6 Dec)
 SUPPORTED_DISCS = {
     "36BCBAA4": ("Retail disc", GAME_LANGUAGES),
     "4DE6B22E": ("Russian disc", ["Russian"]),
@@ -447,13 +447,39 @@ SUPPORTED_DISCS = {
 SUPPORTED_MEDIA_IDS = set(SUPPORTED_DISCS)
 
 
+# The game's languages by the suffix of their text file, BourneGame/Localization/Coalesced.<suffix> (Unreal's
+# language codes: the retail disc's INT DEU FRA ESN ITA, the Russian disc's INT and RUS).
+LOCALIZATION_DIR = "BourneGame/Localization/"
+LANGUAGE_SUFFIXES = {"INT": "English", "DEU": "German", "FRA": "French", "ESN": "Spanish", "ITA": "Italian",
+                     "RUS": "Russian"}
+
+
+def found_languages(paths) -> set:
+    """The game's languages whose text file (Coalesced.<suffix>) is among the paths (relative, / separated)."""
+    found = set()
+    for rel in paths:
+        if rel.upper().startswith(LOCALIZATION_DIR.upper()):
+            name = rel[len(LOCALIZATION_DIR):]
+            stem, _, suffix = name.rpartition(".")
+            if stem.lower() == "coalesced" and suffix.upper() in LANGUAGE_SUFFIXES:
+                found.add(LANGUAGE_SUFFIXES[suffix.upper()])
+    return found
+
+
 class Disc:
     """The disc a chosen image or folder holds, as the install screen shows it (media_id: eight hex digits), with its
-    name and languages (SUPPORTED_DISCS; the retail disc's for one that isn't listed)."""
+    name and languages. A listed disc's are known (SUPPORTED_DISCS: the retail disc's five, the Russian disc's Russian,
+    which plays in Russian only though its files have English too). A disc that isn't listed: the ones its files have
+    (found: scanned from BourneGame/Localization, user 6 Dec), else the retail disc's."""
 
-    def __init__(self, title_id: int, media_id: int):
+    def __init__(self, title_id: int, media_id: int, found=None):
         self.title_id, self.media_id = title_id, f"{media_id:08X}"
-        self.name, self.languages = SUPPORTED_DISCS.get(self.media_id, ("", GAME_LANGUAGES))
+        if self.media_id in SUPPORTED_DISCS:
+            self.name, languages = SUPPORTED_DISCS[self.media_id]
+        else:
+            self.name = ""
+            languages = [lang for lang in LANGUAGE_SUFFIXES.values() if lang in (found or ())] or GAME_LANGUAGES
+        self.languages = list(languages)
 
 
 def game_languages(game_dir) -> list:
@@ -461,7 +487,11 @@ def game_languages(game_dir) -> list:
     retail disc's five when it can't be read."""
     try:
         with open(Path(game_dir) / "default.xex", "rb") as f:
-            return Disc(*xex_ids(f.read(0x8000))).languages
+            ids = xex_ids(f.read(0x8000))
+        folder = Path(game_dir) / LOCALIZATION_DIR
+        found = found_languages(LOCALIZATION_DIR + p.name for p in folder.iterdir()) \
+            if f"{ids[1]:08X}" not in SUPPORTED_DISCS and folder.is_dir() else None
+        return Disc(*ids, found=found).languages
     except (OSError, InstallError, struct.error):
         return GAME_LANGUAGES
 
@@ -479,7 +509,11 @@ def read_disc(path: Path) -> Disc:
         if title_id != TITLE_ID:
             raise InstallError(tr("This disc image is a different game (title ID {id}).\nThis installer needs The "
                                   "Bourne Conspiracy (title ID 565507D4).", id=f"{title_id:08X}"))
-        disc = Disc(title_id, media_id)
+        # A disc that isn't listed: the languages its files have (user, 6 Dec), the localisation folder's
+        # Coalesced.<language> files (a listed disc's are known).
+        found = None if f"{media_id:08X}" in SUPPORTED_DISCS else \
+            found_languages(rel for rel, is_dir, *_ in reader.walk() if not is_dir)
+        disc = Disc(title_id, media_id, found)
         if disc.media_id not in SUPPORTED_MEDIA_IDS:
             raise InstallError(tr("This disc isn't supported yet (media ID {id}). The port is made for each disc's "
                                   "exact game files, so it can't install this one. Send us its media ID so it can be "
@@ -654,6 +688,8 @@ def hardware_summary() -> str:
 # 24: a location of 125 characters got to 240).
 BUILD_PATH_EXTRA = len(r"\project\out\build\win-amd64-relwithdebinfo\CMakeFiles\tbc_recomp.dir\generated\default"
                        r"\tbc_recomp.123.cpp.obj")
+# Beside the build (out/build/<preset>): the media ID of the disc it was built for (Installer.clear_old_build).
+DISC_MARKER = "tbc_disc.txt"
 MAX_BUILD_PATH = 225  # with some margin: the estimate came to 235 for that location, CMake counted 240
 
 
@@ -788,6 +824,7 @@ class Installer:
         # The chosen disc must be a supported one (its media ID listed), as the install screen
         # already checked: checked again here, before anything is copied.
         disc = read_disc(self.iso)
+        self.media_id = disc.media_id  # the build folder is cleared when it was built for another disc (clear_old_build)
         self.log(f"Disc: {disc.name}, media ID {disc.media_id} (supported); languages {', '.join(disc.languages)}")
         if xex.exists() and (self.game / "BourneGame").exists():
             try:
@@ -797,6 +834,7 @@ class Installer:
                 same_game = False
             if not same_game and not self.source_is_install():
                 self.log("The install's game files aren't this disc's (or changed): extracting this disc again.")
+                self.disc_changed = True
             if same_game:
                 self.log("Game files already extracted, skipping.")
                 if self.source_is_install():
@@ -986,6 +1024,51 @@ class Installer:
         m = re.search(r"(?m)^CMAKE_CXX_COMPILER:[A-Z]*=(.*)$", text)
         return m.group(1).strip() if m else None
 
+    def build_dir(self) -> Path:
+        return self.project / "out" / "build" / PRESET
+
+    def clear_old_build(self):
+        """The build folder is removed, so the build is set up again (a full rebuild), when it can't be reused:
+        * it was made for the project somewhere else (an install folder copied or renamed, e.g. tbc4 copied to tbc1,
+          user 6 Dec): CMake refuses it ("The current CMakeCache.txt directory ... is different");
+        * it was built for another disc (the Russian disc installed over the retail one, user 6 Dec): the code
+          generator rewrites every generated file, tbc_pch.h too, during the build, after Ninja has decided the
+          precompiled header is up to date, so every generated file then failed with "tbc_pch.h has been modified
+          since the precompiled header was built". The disc it was built for is kept beside it (DISC_MARKER)."""
+        build = self.build_dir()
+        reason = None
+        try:
+            text = (build / "CMakeCache.txt").read_text(errors="replace")
+        except OSError:
+            text = ""
+        m = re.search(r"(?m)^CMAKE_HOME_DIRECTORY:[A-Z]*=(.*)$", text)
+        if m:
+            home = os.path.normcase(os.path.normpath(m.group(1).strip()))
+            try:
+                here = self.project.resolve()
+            except OSError:
+                here = self.project
+            if home not in (os.path.normcase(os.path.normpath(str(here))),
+                            os.path.normcase(os.path.normpath(str(self.project)))):
+                reason = f"was set up for {m.group(1).strip()} (a copied or moved install)"
+        media_id = getattr(self, "media_id", None)
+        try:
+            built_for = (build / DISC_MARKER).read_text(encoding="utf-8").strip()
+        except OSError:
+            built_for = None
+        if reason is None and media_id and (built_for or text) and \
+                (built_for != media_id if built_for else getattr(self, "disc_changed", False)):
+            reason = f"was built for another disc ({built_for or 'the one installed before'})"
+        if reason:
+            self.log(f"The build folder {reason}: setting it up again from scratch.")
+            shutil.rmtree(build, ignore_errors=True)
+        if media_id:
+            try:
+                build.mkdir(parents=True, exist_ok=True)
+                (build / DISC_MARKER).write_text(media_id + "\n", encoding="utf-8")
+            except OSError:
+                pass
+
     def fresh_flag(self, cxx) -> str:
         """--fresh only when the build folder was configured with another compiler: its cache would keep that one.
         Otherwise the build is incremental, so an update recompiles only what it changed (until 0.3.9 every update
@@ -1075,6 +1158,7 @@ class Installer:
         if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         self.ui.put(("progress", 0.49))
+        self.clear_old_build()
         fresh = self.fresh_flag(cxx)
 
         def configure():
@@ -1171,6 +1255,7 @@ class Installer:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         q = shlex.quote
         self.ui.put(("progress", 0.49))
+        self.clear_old_build()  # the project is mounted at its own path, so the cache's is comparable
         # The cache records the compiler as the path CMake found for "clang++" in the image.
         cached = self.cached_compiler()
         fresh = "--fresh " if cached and Path(cached).name not in ("clang++",) else ""
@@ -1516,11 +1601,10 @@ class InstallView(tk.Frame):
     open with its log, the others locked. on_installed(exe, game, root) is called after a successful install; the
     game's language is then in self.game_language.
 
-    Languages (user, 5 Dec): Windows decides. The screen is in Windows' language (the caller sets it; English when the
-    launcher doesn't have it), and the game is installed in Windows' language when the game has it. When it doesn't,
-    step 1 asks for the game's language once the disc is read (game_language, the launcher's setting on a reinstall,
-    picked to start with) and stays open until one is picked; Next moves on. The languages are the disc's own
-    (SUPPORTED_DISCS); a disc with one (the Russian disc) needs no choice."""
+    Languages (user, 6 Dec): the screen is in Windows' language (the caller sets it; English when the launcher doesn't
+    have it). Once the disc is read, step 1 shows its languages (SUPPORTED_DISCS) in a toggle button group, Windows'
+    language picked to start with when the disc has it (else the launcher's setting on a reinstall, else the first);
+    the game and the launcher are then in the one picked. Next moves on."""
 
     def __init__(self, master, on_installed=None, on_back=None, default_dir=None, iso="", game_language=None):
         super().__init__(master, bg=BG)
@@ -1763,29 +1847,15 @@ class InstallView(tk.Frame):
         self.disc = disc
         for w in self.choice_row.winfo_children():
             w.destroy()
-        disc_line = tr("Disc: {game} (media ID {id})", game=f"{APP_NAME}, {tr(disc.name)}", id=disc.media_id)
+        # The disc's languages in a toggle button group (user, 6 Dec), always shown once the disc is read: Windows'
+        # language picked to start with when the disc has it, else the launcher's setting on a reinstall, else the
+        # first. A one-language disc (the Russian disc) shows its one. Step 1 stays open; Next moves on.
         languages = disc.languages
-        if len(languages) == 1:
-            # A one-language disc (the Russian disc): always its language, nothing to choose.
-            self.game_language = languages[0]
-            self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
-                "The game will be installed in {language}, the disc's language.",
-                language=self._language_name(languages[0])))
-            self.update_sections(show=self.s_dir)
-            return
         windows = self.windows_language if self.windows_language in languages else None
-        self.game_language = windows or (self.given_language if self.given_language in languages else None)
-        if windows:
-            # Windows' language decides: no choice to make, so on to the install location.
-            self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
-                "The game will be installed in {language}, your Windows language (you can change it later in the "
-                "launcher).", language=self._language_name(windows)))
-            self.update_sections(show=self.s_dir)
-            return
-        # Windows' language isn't one of the game's: the player picks, and step 1 stays open until they have.
+        self.game_language = windows or (self.given_language if self.given_language in languages else languages[0])
+        disc_line = tr("Disc: {game} (media ID {id})", game=f"{APP_NAME}, {tr(disc.name)}", id=disc.media_id)
         self.disc_label.config(fg=DIM, text=disc_line + "\n" + tr(
-            "Your Windows language isn't one the game has. Pick the language to install (you can change it later in "
-            "the launcher)."))
+            "Pick the game's language. The game and the launcher will be in it."))
         names = [self._language_name(n) for n in languages]
         toggle_group(self.choice_row, PANEL, names,
                      lambda: languages.index(self.game_language) if self.game_language in languages else -1,

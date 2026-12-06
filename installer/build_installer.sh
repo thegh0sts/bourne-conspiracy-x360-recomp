@@ -47,6 +47,6 @@ fi
 
 echo "Building the launcher ..."
 pyinstaller --noconfirm --onefile --windowed --name BourneConspiracy-linux-x86_64 \
-  --add-data "payload:payload" --add-data "icon.ico:." --add-data "icon.png:." tbc_launcher.py
+  --add-data "payload:payload" --add-data "icon.ico:." --add-data "icon.png:." --add-data "art:art" tbc_launcher.py
 echo
 echo "Done: $HERE/dist/BourneConspiracy-linux-x86_64"

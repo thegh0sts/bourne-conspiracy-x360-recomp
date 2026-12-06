@@ -8,7 +8,7 @@ edition's addresses.
 | Folder | Edition | Media ID | Region | Languages | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `int` | Retail disc | 36BCBAA4 | FFFFFFFF (all) | English, German, French, Spanish, Italian | The addresses in the sources |
-| `ru` | Russian disc | 4DE6B22E | 00FF0000 (PAL) | Russian (the disc has English too; the launcher offers it only for its own text) | Another build (9 May 2008, a month after `int`): its code is laid out differently, so every address moved |
+| `ru` | Russian disc | 4DE6B22E | 00FF0000 (PAL) | Russian (the disc has English too, which isn't used) | Another build (9 May 2008, a month after `int`): its code is laid out differently, so every address moved |
 
 Keep this table and the one in the main README ("Supported discs") in step when adding an edition, and the
 installer's list of discs (`SUPPORTED_DISCS` in `installer/tbc_installer.py`).
@@ -90,4 +90,4 @@ found; by hand (`manual.map`):
 Language: the game picks `RUS` (`Coalesced.RUS`, the `_RUS` movies) when the console language is Russian
 (`--user_language=12`), else `INT` (English); the disc has no other language files. The installer and launcher
 always run it in Russian (user, 5 Dec, as Quantum of Solace's Italian disc): no Game language setting, and the
-launcher's header offers RU | EN for the launcher's own text.
+launcher is in Russian too (the game's language decides the launcher's; no English backup for now, user 6 Dec).

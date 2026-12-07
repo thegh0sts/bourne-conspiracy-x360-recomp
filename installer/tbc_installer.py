@@ -1481,34 +1481,46 @@ def setup_style(widget):
 # The install screen's widgets, as 007's installer (its numbered-step screen, 4 Dec), in this port's colours.
 
 def toggle_group(parent, bg, labels, current, choose):
-    """A toggle button group: joined buttons, the current one lit; choose(i) picks one."""
+    """A horizontal option selector (user, 6 Dec; a toggle button group until then): one bar with the current option
+    in the middle and arrows either side, wrapping round at the ends. Click an arrow, click the option for the next
+    one, or Left/Right when it has focus. choose(i) picks one. A single option shows without
+    arrows."""
     holder = tk.Frame(parent, bg=EDGE, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
                       highlightcolor=FOCUS, takefocus=1)
-    buttons = []
-    for i, label in enumerate(labels):
-        holder.columnconfigure(i, weight=1, uniform="buttons")
-        b = tk.Label(holder, text=label, font=("Segoe UI", 10), width=1, pady=4, cursor="hand2")
-        b.grid(row=0, column=i, sticky="nsew", padx=(0, 1) if i < len(labels) - 1 else 0)
-        buttons.append(b)
+    bar = tk.Frame(holder, bg=UNLIT)
+    bar.pack(fill="both", expand=True)
+    bar.columnconfigure(1, weight=1)
+    arrows = [tk.Label(bar, text=t, font=("Segoe UI", 12, "bold"), width=2, bg=UNLIT, fg=DIM, cursor="hand2")
+              for t in ("\u2039", "\u203a")]
+    value = tk.Label(bar, text="", font=("Segoe UI", 10, "bold"), bg=UNLIT, fg=FG, pady=4, cursor="hand2")
+    arrows[0].grid(row=0, column=0, sticky="ns")
+    value.grid(row=0, column=1, sticky="nsew")
+    arrows[1].grid(row=0, column=2, sticky="ns")
+    if len(labels) < 2:
+        for arrow in arrows:
+            arrow.grid_remove()
 
     def draw():
-        lit = current()
-        for i, b in enumerate(buttons):
-            b.config(bg=ACCENT if i == lit else UNLIT, fg=ON_ACCENT if i == lit else DIM)
+        i = current()
+        value.config(text=labels[i] if 0 <= i < len(labels) else "")
 
-    def pick(i):
-        i = max(0, min(len(buttons) - 1, i))
-        if i != current():
-            choose(i)
-        draw()
+    def step(delta):
+        if len(labels) > 1:
+            choose((max(0, current()) + delta) % len(labels))
+            draw()
+        holder.focus_set()
         return "break"
 
-    for i, b in enumerate(buttons):
-        b.bind("<Button-1>", lambda _, i=i: pick(i))
-        b.bind("<Enter>", lambda _, i=i: i != current() and buttons[i].config(bg=UNLIT_HOVER))
-        b.bind("<Leave>", lambda _, i=i: i != current() and buttons[i].config(bg=UNLIT))
-    holder.bind("<Left>", lambda _: pick(current() - 1))
-    holder.bind("<Right>", lambda _: pick(current() + 1))
+    def hover(widget, entering):
+        widget.config(fg=ACCENT if entering else (DIM if widget in arrows else FG))
+
+    for widget, delta in ((arrows[0], -1), (arrows[1], 1), (value, 1)):
+        widget.bind("<Button-1>", lambda _, d=delta: step(d))
+        widget.bind("<Enter>", lambda _, w=widget: hover(w, True))
+        widget.bind("<Leave>", lambda _, w=widget: hover(w, False))
+    holder.bind("<Left>", lambda _: step(-1))
+    holder.bind("<Right>", lambda _: step(1))
+    holder.bind("<space>", lambda _: step(1))
     draw()
     holder.redraw = draw
     return holder

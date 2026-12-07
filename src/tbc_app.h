@@ -16,6 +16,7 @@
 #include <rex/system/achievement_manager.h>
 #include <rex/ui/overlay/achievement_notification.h>
 
+#include "audio_options.h"
 #include "crash_win.h"
 #include "debug_tools.h"
 #include "display_refresh.h"
@@ -84,6 +85,8 @@ class TbcApp : public rex::ReXApp {
       config.gpu_plugin = "native";
     }
     native_renderer_ = config.gpu_plugin == "native";
+    // Speaker setup and dialogue boost, before the sound device opens (audio_options.cpp, from the 007 port).
+    tbc::audio::Setup();
     // --match_display_refresh: the guest vblank follows the monitor (display_refresh.cpp).
     tbc::display::MatchDisplayRefreshRate();
   }
@@ -116,6 +119,9 @@ class TbcApp : public rex::ReXApp {
   }
 
   void OnShutdown() override { tbc::overlay::StopFpsOverlay(); }
+
+  // Alt-tab mutes when --background_mute is on (audio_options.cpp).
+  void OnWindowFocusChanged(bool focused) override { tbc::audio::FocusChanged(focused); }
 
   // Keyboard and mouse: the scroll wheel sets the move speed (kbm_move.cpp).
   void OnMouseWheel(rex::ui::MouseEvent& e) override { tbc::kbm_move::OnWheel(e.scroll_y()); }

@@ -36,6 +36,7 @@ set(TBC_SOURCES
     src/input_trace.cpp
     src/version_log.cpp
     src/script_trace.cpp
+    src/audio_options.cpp
     src/msaa.cpp
     src/ultrawide.cpp
     src/qte.cpp

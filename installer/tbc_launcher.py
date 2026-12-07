@@ -37,7 +37,7 @@ from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, 
                            InstallView, data_home, desktop_dir, game_languages, install_info_path, make_root,
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, write_shortcut)
 
-VERSION = "0.3.12"
+VERSION = "0.3.13"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -55,7 +55,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.3.10"
+GAME_VERSION = "0.3.13"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
@@ -2307,11 +2307,11 @@ class SettingsView(tk.Frame):
         self._display_changed()  # Linux: no upscaling choice
         self._subheading(right, 0, "Frame rate")
         self._choice(right, 1, "fps", "Frame rate", FPS)
-        # Above 60, scripted scenes can stall (README, Known issues); the driver's frame generation
-        # on top of 60 is the smooth option until that's fixed.
-        note(right, 2, "30 is the original. Above 60 is experimental: some scripted scenes can stall. For smoother "
-                       "motion, keep 60 and turn on your graphics driver's frame generation (NVIDIA Smooth Motion, AMD "
-                       "Fluid Motion Frames).")
+        # Above 30, scripted scenes can stall now and then (README, Known issues): rarely at 60 (a player's boat
+        # fight, 7 Dec), more often above. The driver's frame generation on top of 60 is the smooth option.
+        note(right, 2, "30 is the original. Above 30, a scripted scene can now and then stall: rarely at 60, more "
+                       "often above it. If one does, play that part at 30. For smoother motion, keep 60 and turn on "
+                       "your graphics driver's frame generation (NVIDIA Smooth Motion, AMD Fluid Motion Frames).")
         self._toggle(right, 3, "vsync", "VSync")
         note(right, 4, "Off may tear, but can be faster.")
         self._subheading(right, 5, "Overlays")

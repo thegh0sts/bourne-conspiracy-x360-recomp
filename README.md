@@ -94,7 +94,7 @@ The launcher also turns off the graphics plugin's imitation of the Xbox 360 vbla
 
 **60 FPS has been played through.** The original game was only ever tuned for 30 FPS, but the whole game has now been played from start to finish at 60. If something still looks too fast, too slow or broken, switch back to 30 and report it. Other caveats:
 
-- Above 60 FPS (120, 144, unlimited) can break scripted moments: in the second level, Solomon's intro takedown in the warehouse sometimes never starts (he stands still and can't be hurt), and on the boat one enemy of the second wave can stay on the support ship. Load the last checkpoint, or play at 60.
+- Above 30 FPS, a scripted moment can now and then stall: rarely at 60, more often above it (120, 144, unlimited). Known spots: in the second level, Solomon's intro takedown in the warehouse sometimes never starts (he stands still and can't be hurt), and in the boat fight one enemy of the second wave can stay on the support ship instead of jumping over (a player hit this one at 60). If one sticks, load the last checkpoint and play that part at 30, then switch back.
 - Heavy scenes don't hold 60. The runtime's imitation of the Xbox 360 graphics hardware is expensive, so even a fast graphics card dips into the 40s in busy areas. Expect an uneven frame rate rather than a steady 60.
 - Higher render resolutions still cost more than in PC games. With the **Graphics path** on Auto or ROV, 2560×1440 reaches the mid-40s in the busy street. 3840×2160 reaches about 22, so it's playable but below 30 there; 2x is the better choice for a steady 30 or more.
 
@@ -138,7 +138,7 @@ git config core.hooksPath .githooks
 
 ## Smoother than 60: driver frame generation
 
-Until the scripted scenes work above 60 FPS, the smooth option is to keep the launcher at **60** and let the graphics driver add a generated frame between each pair (about 120 on screen). It works outside the game, so nothing in the port changes; expect a little more input lag and occasional smearing on fast motion and HUD text. The FPS counter still shows 60: it counts the game's own frames.
+Until the scripted scenes are reliable above 60 FPS, the smooth option is to keep the launcher at **60** and let the graphics driver add a generated frame between each pair (about 120 on screen). It works outside the game, so nothing in the port changes; expect a little more input lag and occasional smearing on fast motion and HUD text. The FPS counter still shows 60: it counts the game's own frames.
 
 - **NVIDIA (RTX 40 and 50 series): Smooth Motion.** Update the NVIDIA App and driver. In the NVIDIA App, open **Graphics > Program Settings**, click **Add** and pick `tbc.exe` (in your install folder, under `project\out\build\win-amd64-relwithdebinfo`), then under **Driver Settings** switch **Smooth Motion** on.
 - **AMD (RX 6000 and newer): Fluid Motion Frames.** In AMD Software, under **Gaming > Graphics**, turn on **AMD Fluid Motion Frames**. Set there, it applies to every game; to keep it to this one, set it in a game profile for `tbc.exe` instead.
@@ -147,7 +147,7 @@ Until the scripted scenes work above 60 FPS, the smooth option is to keep the la
 ## Known issues
 
 - If something looks wrong, report it with a crash report (Game files tab).
-- Above 60 FPS, some scripted moments can stall (see above). Play at 60 if one does; for smoother motion, see [Smoother than 60: driver frame generation](#smoother-than-60-driver-frame-generation).
+- Above 30 FPS, a scripted moment can now and then stall, rarely at 60 (see above). Play that part at 30 if one does; for smoother motion, see [Smoother than 60: driver frame generation](#smoother-than-60-driver-frame-generation).
 - Keyboard and mouse is controller emulation underneath, with a fixed layout: see [Keyboard and mouse controls](docs/keyboard-and-mouse.md). With mouse look (on by default) the camera turns by as much as the mouse moves.
 
 ## Credits

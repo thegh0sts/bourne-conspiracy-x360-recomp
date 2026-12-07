@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.13 (2026-12-07)
+
+**The launcher has a new layout and new settings, and the installer handles switching discs.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (the new audio settings).
+
+### Launcher and installer
+- **New layout, as Quantum of Solace's launcher**: the Revived key art across the top, with **Play**, the launcher's version and your last save (mission and date) at its right; the tabs in one row above the page; each page in two columns of grouped settings, with the description of the setting you point at in a line at the bottom; one row at the bottom for Save settings, Quit, the status line, "Close launcher when the game starts" and Defaults. On the Russian disc the title is drawn in Russian over the art.
+- **An update shows as a small notice above Play**; clicking it opens the Game files tab, where **Download and update** and **What's new** are now, under Check for updates.
+- **Option selectors** (the current choice between ‹ and › arrows) in place of the rows of buttons, in the launcher and the installer. On/off settings such as VSync, Motion blur and Detailed logs are slide switches.
+- **New settings, from Quantum of Solace's launcher:**
+  - **Display mode**: Fullscreen (switches your screen to the output resolution), Borderless (covers the screen at the desktop's resolution, quick to Alt+Tab) or Windowed. Replaces the Fullscreen switch; on becomes Borderless, which is what it did.
+  - **Graphics card**: Auto (a dedicated card before a built-in one) or a card by name, for laptops that start the game on the wrong one.
+  - **Speaker setup** (Auto, Stereo, Headphones), **Dialogue boost** (speech clearer over gunfire and music) and **Mute in the background** (silent while you're in another window), on the Audio tab.
+  - **Invert mouse up/down**, with keyboard and mouse.
+- **Languages:** the installer is in Windows' language. Once the disc is read, step 1 shows its languages (Windows' language picked to start with); the game and the launcher are in the one you pick, and a reinstall changes it. The launcher's language buttons and the Audio tab's Game language setting are gone. The installer knows the retail disc's languages (English, French, German, Spanish, Italian) and the Russian disc's (Russian; its English files aren't used), and for any other disc reads them from its files.
+- **Installing another disc over an install works**: the Russian disc over the retail one (or back) stopped the build with "tbc_pch.h has been modified since the precompiled header was built". The installer now notes which disc the build is for and sets the build up again from scratch when it changes.
+- **A copied or moved install builds again**: an install folder copied from another (its build set up for the other folder) stopped with "The current CMakeCache.txt directory ... is different"; its build is now set up again.
+- **The Frame rate note is corrected**: above 30, a scripted scene can now and then stall: rarely at 60 (a player's boat fight), more often above it. Play that part at 30 if one does.
+
+### Game
+- **Speaker setup, dialogue boost and mute in the background** (`src/audio_options.cpp`, from the Quantum of Solace port), in the SDK's output stage after the game's own mix. Stereo and Headphones can't yet force stereo on a sound device set up for 5.1 or 7.1 (that needs an SDK patch Bourne's SDK doesn't have): there the game stays 5.1 and logs it.
+
+### Documentation
+- **README**: Known issues say scripted moments can stall above 30 FPS, rarely at 60 (the boat fight's enemy who doesn't jump over, reported at 60); the supported discs table says how each disc's languages are picked.
+
 ## 0.3.12 (2026-12-05)
 
 **The Russian edition is supported** (*Конспирация Борна*, media ID 4DE6B22E), and the launcher and installer have a new look and a Russian translation. For the retail disc this is a launcher-only release: no reinstall needed (the game code is unchanged for it).

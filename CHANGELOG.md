@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.14 (2026-12-09)
+
+**The mission 2 boat fight no longer gets stuck above 30 FPS.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed.
+
+### Game
+- **Boat fight softlock fixed** (`src/scripted_moves.cpp`). In the support ship's second wave, one enemy runs along the support deck before its jump and brushes the deck's edge. Above 30 FPS (a player's report at 60; nearly every run uncapped) the game's collision step threw it about 200 units into the gap between the ships in one frame; it was put back on the deck after its script had moved on and stayed there, so the fight couldn't end. While an enemy is in a scripted move (Kismet *Play Animation*, until 4 s after the last one), its physics (`APawn::performPhysics`) now runs in steps of at least 33 ms, as at the original 30 FPS: shorter frames are saved up for that enemy. Everyone else, the player included, keeps the frame's own steps. Setting `scripted_move_steps` (on). Tested at Unlimited: 5 of 5 runs crossed on the retail disc (every earlier run stuck), and a full run on the Russian disc.
+- **GPU reset crash files list what the renderer did last**: the last pipelines it built during play (up to 20, with how long before the reset) and its last running totals. A pipeline built shortly before the reset was in every such report so far; the renderer names only its first 100 builds, the totals show how many came after.
+- Developer options for scripted scenes, all off by default (`src/script_trace.cpp`): `kismet_watch_rate` (samples a second for `kismet_watch`, now with rotation, speed, physics mode, velocity and acceleration), `native_map` (names native functions and their addresses through the object system).
+
+### Editions
+- **Russian edition**: the boat fight fix's function (`APawn::performPhysics`, retail 82CBD298) is 82C46AB0 there, mapped by hand (`editions/ru/manual.map`).
+
+### Launcher and documentation
+- **Frame rate note** and **README** Known issues: the boat fight's stall is fixed; a scripted scene above 30 can still stall now and then, rarely at 60 (Solomon's warehouse takedown is the known one).
+
 ## 0.3.13 (2026-12-07)
 
 **The launcher has a new layout and new settings, and the installer handles switching discs.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (the new audio settings).

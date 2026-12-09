@@ -94,7 +94,7 @@ The launcher also turns off the graphics plugin's imitation of the Xbox 360 vbla
 
 **60 FPS has been played through.** The original game was only ever tuned for 30 FPS, but the whole game has now been played from start to finish at 60. If something still looks too fast, too slow or broken, switch back to 30 and report it. Other caveats:
 
-- Above 30 FPS, a scripted moment can now and then stall: rarely at 60, more often above it (120, 144, unlimited). Known spots: in the second level, Solomon's intro takedown in the warehouse sometimes never starts (he stands still and can't be hurt), and in the boat fight one enemy of the second wave can stay on the support ship instead of jumping over (a player hit this one at 60). If one sticks, load the last checkpoint and play that part at 30, then switch back.
+- Above 30 FPS, a scripted moment can now and then stall, rarely at 60. Known spot: in the second level, Solomon's intro takedown in the warehouse sometimes never starts (he stands still and can't be hurt). If one sticks, load the last checkpoint and play that part at 30, then switch back. The boat fight's stall (an enemy of the second wave staying on the support ship) is fixed since 0.3.14: enemies' scripted moves run in 30 FPS-sized steps at any frame rate.
 - Heavy scenes don't hold 60. The runtime's imitation of the Xbox 360 graphics hardware is expensive, so even a fast graphics card dips into the 40s in busy areas. Expect an uneven frame rate rather than a steady 60.
 - Higher render resolutions still cost more than in PC games. With the **Graphics path** on Auto or ROV, 2560×1440 reaches the mid-40s in the busy street. 3840×2160 reaches about 22, so it's playable but below 30 there; 2x is the better choice for a steady 30 or more.
 

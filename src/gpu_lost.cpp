@@ -11,6 +11,12 @@
 // logs\crash-<pid>.txt beside tbc.exe (the launcher's Save crash report takes the newest crash file), shows a
 // message saying what happened and what to try, and ends the process (shutting down normally can hang on a lost
 // device). The message and the file are in English, like the logs.
+//
+// The crash file also lists what the renderer logged just before: the last pipelines it built during play
+// ("gfx native: pipeline built during play ...", with how long before the reset) and its last running totals
+// ("gfx native: frame N: ... built during play ..."), since a pipeline built shortly before the reset was there in
+// every report so far (9 Dec 2026). The renderer logs only its first 100 such pipelines by name; after that the
+// totals still show how many were built near the end.
 
 #include "gpu_lost.h"
 
@@ -23,6 +29,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <thread>
 
 #include <rex/logging.h>
@@ -47,6 +54,19 @@ namespace {
 constexpr std::string_view kSubmitFailed = "Failed to submit command buffers";  // VulkanPresenter
 constexpr size_t kFailures = 30;
 constexpr auto kWindow = std::chrono::seconds(3);
+constexpr std::string_view kPipelineBuilt = "pipeline built during play";  // gfx native, each (first 100)
+constexpr std::string_view kTotals = "gfx native: frame ";                // gfx native, every 10 s
+constexpr size_t kPipelinesKept = 20;
+constexpr size_t kTotalsKept = 3;
+
+struct Line {
+  std::chrono::steady_clock::time_point when;
+  std::string text;
+};
+// What the renderer logged last, as the crash file lists it (newest last).
+struct Recent {
+  std::deque<Line> pipelines, totals;
+};
 
 constexpr char kTitle[] = "The Bourne Conspiracy";
 constexpr char kMessage[] =
@@ -75,7 +95,22 @@ std::filesystem::path LogsFolder() {
 #endif
 }
 
-void WriteReport(size_t failures) {
+void WriteRecent(FILE* f, const Recent& recent, std::chrono::steady_clock::time_point reset) {
+  auto ago = [&](const Line& l) { return std::chrono::duration<double>(reset - l.when).count(); };
+  std::fprintf(f, "\nLast pipelines built during play before the reset (newest first; the renderer names only its "
+                  "first 100):\n");
+  if (recent.pipelines.empty()) std::fprintf(f, "  (none logged)\n");
+  for (auto it = recent.pipelines.rbegin(); it != recent.pipelines.rend(); ++it) {
+    std::fprintf(f, "  %6.1f s before: %s\n", ago(*it), it->text.c_str());
+  }
+  std::fprintf(f, "\nThe renderer's last totals (every 10 s; compare \"built during play\"):\n");
+  if (recent.totals.empty()) std::fprintf(f, "  (none logged)\n");
+  for (auto it = recent.totals.rbegin(); it != recent.totals.rend(); ++it) {
+    std::fprintf(f, "  %6.1f s before: %s\n", ago(*it), it->text.c_str());
+  }
+}
+
+void WriteReport(size_t failures, const Recent& recent, std::chrono::steady_clock::time_point reset) {
   const auto folder = LogsFolder();
   if (folder.empty()) return;
   std::error_code ec;
@@ -97,16 +132,17 @@ void WriteReport(size_t failures) {
                "The presenter failed to submit %zu frames within 3 seconds; the game closed itself.\n"
                "See game.log around the first \"VulkanPresenter: Failed to submit command buffers\".\n\n%s\n",
                failures, kMessage);
+  WriteRecent(f, recent, reset);
   std::fclose(f);
 }
 
-void Close(size_t failures) {
+void Close(size_t failures, Recent recent, std::chrono::steady_clock::time_point reset) {
   REXLOG_CRITICAL(
       "GPU stopped responding: the graphics driver was reset (TDR) and the presenter failed {} times in 3 s. The "
       "game can't draw any more and closes now (logs\\crash-<pid>.txt written).",
       failures);
   spdlog::apply_all([](const std::shared_ptr<spdlog::logger>& l) { l->flush(); });
-  WriteReport(failures);
+  WriteReport(failures, recent, reset);
 #ifdef _WIN32
   MessageBoxA(nullptr, kMessage, kTitle, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL);
   TerminateProcess(GetCurrentProcess(), 3);
@@ -119,20 +155,39 @@ void Close(size_t failures) {
 class Watcher final : public spdlog::sinks::base_sink<std::mutex> {
  protected:
   void sink_it_(const spdlog::details::log_msg& msg) override {
-    if (msg.level < spdlog::level::err || g_triggered.load(std::memory_order_relaxed)) return;
+    if (g_triggered.load(std::memory_order_relaxed)) return;
     const std::string_view text(msg.payload.data(), msg.payload.size());
+    if (msg.level < spdlog::level::err) {
+      Keep(text);
+      return;
+    }
     if (text.find(kSubmitFailed) == std::string_view::npos) return;
     const auto now = std::chrono::steady_clock::now();
     failures_.push_back(now);
     while (!failures_.empty() && now - failures_.front() > kWindow) failures_.pop_front();
     if (failures_.size() < kFailures || g_triggered.exchange(true)) return;
     // Not from here: this runs inside the logger (its lock held), and the message box waits for the player.
-    std::thread(Close, failures_.size()).detach();
+    std::thread(Close, failures_.size(), recent_, failures_.front()).detach();
   }
   void flush_() override {}
 
  private:
+  // The renderer's lines the crash file lists (info level, so seen here before the failures).
+  void Keep(std::string_view text) {
+    std::deque<Line>* into = nullptr;
+    size_t keep = 0;
+    if (text.find(kPipelineBuilt) != std::string_view::npos && text.find(kTotals) == std::string_view::npos) {
+      into = &recent_.pipelines, keep = kPipelinesKept;
+    } else if (text.find(kTotals) != std::string_view::npos && text.find("built during play") != std::string_view::npos) {
+      into = &recent_.totals, keep = kTotalsKept;
+    }
+    if (!into) return;
+    into->push_back({std::chrono::steady_clock::now(), std::string(text)});
+    if (into->size() > keep) into->pop_front();
+  }
+
   std::deque<std::chrono::steady_clock::time_point> failures_;
+  Recent recent_;
 };
 
 }  // namespace

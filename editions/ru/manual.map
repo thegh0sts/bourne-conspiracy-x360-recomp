@@ -72,3 +72,9 @@
 # src/msaa.cpp: the inner pass (sub_82E537D0) only has other address constants; same length, and it still reads
 # the tiling flag (0x8365CE40, here 836369D0) at +0x48 and +0x200, which is all the hook relies on.
 82E537D0 82D89A20
+
+# src/scripted_moves.cpp: APawn::performPhysics (sub_82CBD298), added 9 Dec 2026 after the last edition_map run. Found
+# by hand: here 82C46AB0, the function at the shift of its mapped neighbours (-0x767E8; 82C7DCA4 and 82CFB3E8 shift by
+# -0x76848 and -0x763F0), the same length (0x268), and its 154 instructions the same but for branch targets and the
+# address halves of its float constants.
+82CBD298 82C46AB0

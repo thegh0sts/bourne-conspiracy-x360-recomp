@@ -4915,3 +4915,4 @@ sp	src/ultrawide.cpp	7	comment	827BFC84	824E0B94	function
 sp	src/ultrawide.cpp	10	comment	827B5B48	824D6D20	function	
 sp	src/vibration.cpp	3	comment	823213E8	823213A8	function	
 sp	src/vibration.cpp	5	comment	82321494	82321454	function	
+sp	src/scripted_moves.cpp	35	code	82CBD298	82C46AB0	by hand	

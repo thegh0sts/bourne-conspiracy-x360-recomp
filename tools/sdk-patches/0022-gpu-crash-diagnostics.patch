@@ -1,0 +1,101 @@
+diff --git a/include/rex/ui/vulkan/device.h b/include/rex/ui/vulkan/device.h
+--- a/include/rex/ui/vulkan/device.h
++++ b/include/rex/ui/vulkan/device.h
+@@ -200,6 +200,9 @@
+     bool ext_1_3_KHR_maintenance4 = false;  // #414
+     // Has optional features not implied by this being true.
+     bool ext_1_3_KHR_dynamic_rendering = false;  // #55
++    // tbc: GPU crash diagnostics (VK_EXT_device_fault only with its deviceFault feature).
++    bool ext_EXT_device_fault = false;                  // #342
++    bool ext_NV_device_diagnostic_checkpoints = false;  // #207
+   };
+ 
+   const Extensions& extensions() const { return extensions_; }
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <string>
+ #include <unordered_map>
+@@ -171,6 +172,11 @@
+ 
+   bool ext_KHR_portability_subset = false;
+   bool ext_1_2_KHR_driver_properties = false;
++  // tbc: GPU crash diagnostics. With BOTS_GFX_CRASH_DIAG=1 the driver also tracks shaders and resources for its
++  // fault reports (VK_NV_device_diagnostics_config) and the native renderer places a checkpoint before each draw.
++  const char* const crash_diag_env = std::getenv("BOTS_GFX_CRASH_DIAG");
++  const bool crash_diag = crash_diag_env && *crash_diag_env && *crash_diag_env != '0';
++  bool ext_NV_device_diagnostics_config = false;
+   if (get_physical_device_properties2_supported) {
+     // #164. Must be enabled according to the specification if the physical
+     // device is a portability subset one.
+@@ -240,6 +246,14 @@
+       XE_UI_VULKAN_STRUCT_EXTENSION(EXT_custom_border_color)
+       // Required for true null descriptors in bindless texture bindings.
+       XE_UI_VULKAN_STRUCT_EXTENSION(EXT_robustness2)
++      // tbc: after a device loss, the driver's report of what faulted (#342; no cost until it's asked), and
++      // markers a renderer can place in its command buffers to see how far the GPU got (#207, NVIDIA).
++      XE_UI_VULKAN_STRUCT_EXTENSION(EXT_device_fault)
++      XE_UI_VULKAN_STRUCT_EXTENSION(NV_device_diagnostic_checkpoints)
++      if (crash_diag) {
++        // #301 (NVIDIA): shader debug info, resource tracking and automatic checkpoints for those reports.
++        XE_UI_VULKAN_LOCAL_EXTENSION(NV_device_diagnostics_config)
++      }
+     }
+     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
+       // #237.
+@@ -339,6 +353,13 @@
+   VulkanFeatures<VkPhysicalDeviceRobustness2FeaturesEXT,
+                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT>
+       features_EXT_robustness2;
++  VulkanFeatures<VkPhysicalDeviceFaultFeaturesEXT, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT>
++      features_EXT_device_fault;
++  VulkanFeatures<VkPhysicalDeviceDiagnosticsConfigFeaturesNV,
++                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DIAGNOSTICS_CONFIG_FEATURES_NV>
++      features_NV_device_diagnostics_config;
++  VkDeviceDiagnosticsConfigCreateInfoNV diagnostics_config_info = {
++      VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV};
+ 
+   if (get_physical_device_properties2_supported) {
+     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 2, 0)) {
+@@ -380,6 +401,12 @@
+     if (device->extensions_.ext_EXT_robustness2) {
+       features_EXT_robustness2.Link(supported_features_2, device_create_info);
+     }
++    if (device->extensions_.ext_EXT_device_fault) {
++      features_EXT_device_fault.Link(supported_features_2, device_create_info);
++    }
++    if (ext_NV_device_diagnostics_config) {
++      features_NV_device_diagnostics_config.Link(supported_features_2, device_create_info);
++    }
+     ifn.vkGetPhysicalDeviceProperties2(physical_device, &properties_2);
+     ifn.vkGetPhysicalDeviceFeatures2(physical_device, &supported_features_2);
+   }
+@@ -735,6 +762,22 @@
+     }
+   }
+ 
++  // tbc: GPU crash diagnostics (not in Properties: only the native renderer asks for them).
++  if (device->extensions_.ext_EXT_device_fault) {
++    features_EXT_device_fault.enabled.deviceFault = features_EXT_device_fault.supported.deviceFault;
++    if (!features_EXT_device_fault.supported.deviceFault) device->extensions_.ext_EXT_device_fault = false;
++    REXLOG_INFO("* deviceFault: {}", bool(features_EXT_device_fault.supported.deviceFault));
++  }
++  if (ext_NV_device_diagnostics_config && features_NV_device_diagnostics_config.supported.diagnosticsConfig) {
++    features_NV_device_diagnostics_config.enabled.diagnosticsConfig = VK_TRUE;
++    diagnostics_config_info.flags = VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_SHADER_DEBUG_INFO_BIT_NV |
++                                    VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_RESOURCE_TRACKING_BIT_NV |
++                                    VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_AUTOMATIC_CHECKPOINTS_BIT_NV;
++    diagnostics_config_info.pNext = device_create_info.pNext;
++    device_create_info.pNext = &diagnostics_config_info;
++    REXLOG_INFO("* diagnosticsConfig (BOTS_GFX_CRASH_DIAG): shader debug info, resource tracking, checkpoints");
++  }
++
+ #undef XE_UI_VULKAN_LIMIT
+ #undef XE_UI_VULKAN_ENUM_LIMIT
+ #undef XE_UI_VULKAN_FEATURE

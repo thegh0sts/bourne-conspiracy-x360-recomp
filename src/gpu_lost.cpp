@@ -17,6 +17,10 @@
 // ("gfx native: frame N: ... built during play ..."), since a pipeline built shortly before the reset was there in
 // every report so far (9 Dec 2026). The renderer logs only its first 100 such pipelines by name; after that the
 // totals still show how many were built near the end.
+//
+// And what the driver said (10 Dec): when the renderer sees the device lost it asks the driver for its fault report
+// (VK_EXT_device_fault) and, with BOTS_GFX_CRASH_DIAG=1, which draw the GPU last started and finished (NVIDIA
+// checkpoints), and logs it as "gfx native: GPU fault: ..." (native-plugin patch 0039, SDK patch 0022).
 
 #include "gpu_lost.h"
 
@@ -56,6 +60,8 @@ constexpr size_t kFailures = 30;
 constexpr auto kWindow = std::chrono::seconds(3);
 constexpr std::string_view kPipelineBuilt = "pipeline built during play";  // gfx native, each (first 100)
 constexpr std::string_view kTotals = "gfx native: frame ";                // gfx native, every 10 s
+constexpr std::string_view kFault = "gfx native: GPU fault: ";            // gfx native, after the device is lost
+constexpr size_t kFaultLinesKept = 40;
 constexpr size_t kPipelinesKept = 20;
 constexpr size_t kTotalsKept = 3;
 
@@ -65,7 +71,7 @@ struct Line {
 };
 // What the renderer logged last, as the crash file lists it (newest last).
 struct Recent {
-  std::deque<Line> pipelines, totals;
+  std::deque<Line> pipelines, totals, fault;
 };
 
 constexpr char kTitle[] = "The Bourne Conspiracy";
@@ -102,6 +108,12 @@ void WriteRecent(FILE* f, const Recent& recent, std::chrono::steady_clock::time_
   if (recent.pipelines.empty()) std::fprintf(f, "  (none logged)\n");
   for (auto it = recent.pipelines.rbegin(); it != recent.pipelines.rend(); ++it) {
     std::fprintf(f, "  %6.1f s before: %s\n", ago(*it), it->text.c_str());
+  }
+  std::fprintf(f, "\nWhat the graphics driver reported:\n");
+  if (recent.fault.empty()) std::fprintf(f, "  (nothing yet; see game.log for \"GPU fault\")\n");
+  for (const Line& l : recent.fault) {
+    const size_t at = l.text.find(kFault);
+    std::fprintf(f, "  %s\n", at == std::string::npos ? l.text.c_str() : l.text.c_str() + at + kFault.size());
   }
   std::fprintf(f, "\nThe renderer's last totals (every 10 s; compare \"built during play\"):\n");
   if (recent.totals.empty()) std::fprintf(f, "  (none logged)\n");
@@ -157,6 +169,10 @@ class Watcher final : public spdlog::sinks::base_sink<std::mutex> {
   void sink_it_(const spdlog::details::log_msg& msg) override {
     if (g_triggered.load(std::memory_order_relaxed)) return;
     const std::string_view text(msg.payload.data(), msg.payload.size());
+    if (text.find(kFault) != std::string_view::npos) {  // the renderer's device-lost report (error level)
+      if (recent_.fault.size() < kFaultLinesKept) recent_.fault.push_back({std::chrono::steady_clock::now(), std::string(text)});
+      return;
+    }
     if (msg.level < spdlog::level::err) {
       Keep(text);
       return;

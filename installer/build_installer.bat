@@ -14,11 +14,20 @@ rem ready-made bundle zip to use instead (GitHub's build, .github\workflows\laun
 setlocal
 cd /d "%~dp0"
 
+rem Find a real Python. On some PCs "python" on PATH is only Windows' WindowsApps alias, which
+rem offers the Microsoft Store and stops the build (10 Dec). PATH first, so GitHub's setup-python
+rem one is used there; then the py launcher.
+set "PYEXE="
+for /f "delims=" %%P in ('where python 2^>nul ^| findstr /v /i "WindowsApps"') do if not defined PYEXE set "PYEXE=%%P"
+if not defined PYEXE for /f "delims=" %%P in ('py -3 -c "import sys; print(sys.executable)" 2^>nul') do if not defined PYEXE set "PYEXE=%%P"
+if not defined PYEXE (echo Python 3 not found: install it from python.org, or turn off the python aliases in Settings, Apps, Advanced app settings, App execution aliases. & exit /b 1)
+echo Python: %PYEXE%
+
 set "SDK_FOLDER=%~1"
 if "%SDK_FOLDER%"=="" if exist "C:\rexglue-src\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=C:\rexglue-src\rexglue-sdk\out\install\win-amd64"
 rem Name of the bundled SDK: bump the suffix whenever the SDK build changes, so existing
 rem installs replace their SDK on the next install or repair.
-set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc22-win-amd64.zip"
+set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc23-win-amd64.zip"
 
 echo Collecting project files into payload\project ...
 if exist payload rmdir /s /q payload
@@ -66,14 +75,14 @@ if defined SDK_ZIP (
   echo Packing the SDK from %SDK_FOLDER% ...
   mkdir payload\sdk
   rem Without share\vulkan (the Vulkan registry: reference data nothing reads at build or run time).
-  python -c "import os,sys,zipfile; src=sys.argv[1]; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f), os.path.relpath(os.path.join(d,f),src)) for d,_,fs in os.walk(src) if not os.path.relpath(d,src).replace(os.sep,'/').startswith('share/vulkan') for f in fs]; z.close()" "%SDK_FOLDER%" "payload\sdk\%SDK_BUNDLE%" || goto :fail
+  "%PYEXE%" -c "import os,sys,zipfile; src=sys.argv[1]; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f), os.path.relpath(os.path.join(d,f),src)) for d,_,fs in os.walk(src) if not os.path.relpath(d,src).replace(os.sep,'/').startswith('share/vulkan') for f in fs]; z.close()" "%SDK_FOLDER%" "payload\sdk\%SDK_BUNDLE%" || goto :fail
 )
 
 echo Installing PyInstaller (first time only) ...
-python -m pip install --upgrade pyinstaller || goto :fail
+"%PYEXE%" -m pip install --upgrade pyinstaller || goto :fail
 
 echo Building the installer ...
-python -m PyInstaller --noconfirm --onefile --windowed --name BourneConspiracy --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." --add-data "art;art" tbc_launcher.py || goto :fail
+"%PYEXE%" -m PyInstaller --noconfirm --onefile --windowed --name BourneConspiracy --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." --add-data "art;art" tbc_launcher.py || goto :fail
 
 echo.
 echo Done: %~dp0dist\BourneConspiracy.exe

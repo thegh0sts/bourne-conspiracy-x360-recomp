@@ -1914,6 +1914,18 @@ TEXT = {
         'Registros detallados',
         'Log dettagliati',
         'Подробные логи'),
+    'Graphics crash checks': (
+        'Grafikabsturz-Prüfung',
+        'Contrôles des plantages graphiques',
+        'Comprobaciones de fallos gráficos',
+        'Controlli dei crash grafici',
+        'Проверка графических сбоев'),
+    "If the game closes with a graphics driver reset, turn this on and play to that spot again: the crash report then shows what the graphics card was drawing when it stopped (NVIDIA cards). The game runs a little slower while it's on.": (
+        'Wenn das Spiel mit einem Reset des Grafiktreibers schließt, schalte dies ein und spiel noch einmal bis zu dieser Stelle: Der Absturzbericht zeigt dann, was die Grafikkarte gerade zeichnete, als sie stehen blieb (NVIDIA-Karten). Das Spiel läuft etwas langsamer, solange es an ist.',
+        "Si le jeu se ferme avec une réinitialisation du pilote graphique, activez ceci et rejouez jusqu'à cet endroit : le rapport de plantage montre alors ce que la carte graphique dessinait quand elle s'est arrêtée (cartes NVIDIA). Le jeu tourne un peu plus lentement tant que c'est activé.",
+        'Si el juego se cierra con un reinicio del controlador gráfico, activa esto y vuelve a jugar hasta ese punto: el informe de fallo mostrará entonces qué estaba dibujando la tarjeta gráfica cuando se detuvo (tarjetas NVIDIA). El juego va un poco más lento mientras está activado.',
+        "Se il gioco si chiude con un reset del driver grafico, attiva questa opzione e rigioca fino a quel punto: il rapporto del crash mostrerà cosa stava disegnando la scheda grafica quando si è fermata (schede NVIDIA). Il gioco gira un po' più lento finché è attiva.",
+        'Если игра закрывается со сбросом графического драйвера, включите это и снова дойдите до того места: отчёт о сбое покажет, что рисовала видеокарта, когда остановилась (карты NVIDIA). Пока опция включена, игра работает немного медленнее.'),
     "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer asks for logs. Each start begins a new log; the one before is kept as game.previous.log.": (
         'Die Statuszeilen des Renderers alle 10 Sekunden statt jede Minute. Einschalten, wenn ein Entwickler um Logs bittet. Jeder Start beginnt ein neues Log; das vorherige bleibt als game.previous.log erhalten.',
         "Les lignes d'état du moteur de rendu toutes les 10 secondes au lieu de chaque minute. À activer quand un développeur demande des journaux. Chaque lancement commence un nouveau journal ; le précédent est conservé sous game.previous.log.",

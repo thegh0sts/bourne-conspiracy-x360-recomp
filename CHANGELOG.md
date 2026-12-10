@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.15 (2026-12-10)
+
+**Graphics crash checks, for the GPU resets some RTX 50-series players get.** Needs a reinstall (**Reinstall now** in the launcher): the game's code and its SDK bundle changed (tbc23).
+
+### Graphics crashes
+- Two players with NVIDIA RTX 50-series cards (5070 Ti, 5060 Ti) get a graphics driver reset (TDR) at the same spot each time: about a minute into the Paris car chase, and at the yacht's submarine button. An RTX 4080 SUPER on the same driver (621.47) gets through the car chase at 60 FPS and uncapped (about 380 FPS), so it looks specific to that series. The crash reports so far couldn't say what the card was drawing.
+- **Driver fault reports** (SDK patch `0022-gpu-crash-diagnostics`, renderer patch `0039-gpu-crash-diagnostics`): when the GPU stops responding, the renderer asks the driver what faulted (`VK_EXT_device_fault`: its description, the faulting address and kind, vendor codes) and logs it as `gfx native: GPU fault: ...`. On by default where the driver supports it; it costs nothing until a reset.
+- **Graphics crash checks** (launcher, Game files tab; off by default): a checkpoint before every draw (`VK_NV_device_diagnostic_checkpoints`) plus the driver's own shader and resource tracking (`VK_NV_device_diagnostics_config`), so after a reset the report names the last draw the card started and finished, with its shaders. NVIDIA cards. Sets `BOTS_GFX_CRASH_DIAG`. Measured on an RTX 4080 SUPER: no noticeable slowdown.
+- **Crash files** (`crash-<pid>.txt`) now have a "What the graphics driver reported" section with those lines.
+- README Known issues: the RTX 50 resets, and how to send a report with the checks on.
+
+### Building
+- `tools/build_sdk.bat` finds a real Python 3 and passes it to CMake. Windows' `python3.exe` alias in WindowsApps (a Microsoft Store stub) was found first and stopped glslang's configure.
+- Patch tag tbc21; this build also includes `0021-audio-thread-priority` (written 3 Dec; its two options are off by default).
+
 ## 0.3.14 (2026-12-09)
 
 **The mission 2 boat fight no longer gets stuck above 30 FPS.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed.

@@ -37,7 +37,7 @@ from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, 
                            InstallView, data_home, desktop_dir, game_languages, install_info_path, make_root,
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, write_shortcut)
 
-VERSION = "0.3.14"
+VERSION = "0.3.15"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -55,7 +55,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.3.14"
+GAME_VERSION = "0.3.15"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
@@ -97,7 +97,7 @@ def launcher_language(s, info):
     return pick if pick in choices else choices[0]
 
 # The on/off settings shown as slide switches (user, 6 Dec); the other on/off settings keep an Enabled | Disabled group.
-SWITCHES = {"detailed_logs", "vsync", "achievement_popups", "motion_blur", "depth_of_field", "dialogue_boost",
+SWITCHES = {"detailed_logs", "crash_checks", "vsync", "achievement_popups", "motion_blur", "depth_of_field", "dialogue_boost",
             "background_mute", "mouse_invert",
             "lens_flares", "distortion", "wide_pitch", "no_auto_recenter", "linear_stick", "trigger_attacks"}
 
@@ -498,6 +498,9 @@ DEFAULTS = {
     "reticle_size": 100,
     "close_on_play": True,
     "detailed_logs": False,
+    # Graphics crash checks (BOTS_GFX_CRASH_DIAG: SDK patch 0022, native-plugin patch 0039): after a GPU reset the
+    # crash report names the draw the card stopped on. Off: it costs a little per draw.
+    "crash_checks": False,
     # The launcher's own language (launcher_text.py): the game's, or English as a backup when the game isn't in
     # English (launcher_language()). Older settings' "same" or another code fall back to the game's.
     "launcher_language": "",
@@ -1602,6 +1605,10 @@ def game_env(s):
     # The renderer's status lines (native-plugin/patches/0038): every 600 frames (10 s at 60 FPS) with Detailed logs,
     # else every 3600 (a minute). They were most of a long session's log.
     env["BOTS_GFX_STATS_FRAMES"] = "600" if s.get("detailed_logs") else "3600"
+    # Graphics crash checks: the renderer places a checkpoint before each draw and the driver tracks shaders and
+    # resources, so after a GPU reset (TDR) the crash report says which draw the card stopped on (NVIDIA; RTX 50
+    # series resets, Dec 2026). Always set, so a value left in the environment can't override the launcher.
+    env["BOTS_GFX_CRASH_DIAG"] = "1" if s.get("crash_checks") else "0"
     aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
     if aniso:
         env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
@@ -2258,6 +2265,10 @@ class SettingsView(tk.Frame):
         self._toggle(box, 6, "detailed_logs", "Detailed logs")
         note(box, 7, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
                      "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
+        self._toggle(box, 8, "crash_checks", "Graphics crash checks")
+        note(box, 9, "If the game closes with a graphics driver reset, turn this on and play to that spot again: the "
+                     "crash report then shows what the graphics card was drawing when it stopped (NVIDIA cards). The "
+                     "game runs a little slower while it's on.")
         right = box.right
         self._subheading(right, 0, "Game")
         setting_name(right, 1, "Shader cache")

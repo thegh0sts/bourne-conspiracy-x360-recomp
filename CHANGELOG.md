@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.16 (2026-12-11)
+
+**Graphics crash checks now name the draw the graphics card stopped on.** Needs a reinstall (**Reinstall now** in the launcher): the SDK bundle changed (tbc24).
+
+### Graphics crashes
+- The first 0.3.15 reports from an RTX 5070 Ti (Paris car chase, driver 621.47) show a GPU page fault: a shader read address 0, "read of an invalid address", with several shaders faulting at once. NVIDIA's driver gave no draw checkpoints after it, even with **Graphics crash checks** on, so the reports couldn't say which draw it was.
+- **Draw markers** (SDK patch `0023-gpu-crash-markers`, renderer patch `0040-gpu-crash-draw-markers`): with **Graphics crash checks** on, the GPU writes each draw's number into PC memory as the draw starts and again once it has finished (`VK_AMD_buffer_marker`, which NVIDIA drivers have too). That memory survives a driver reset, so the crash report now lists the last draw that started, the last one that finished, and up to 8 draws in between with their shaders. If every draw that started also finished, it says the fault was in other work (a copy, resolve or fill).
+- The startup line now ends with `draw markers on`. Tested on an RTX 4080 SUPER: the markers switch on and frame times stay as before.
+- When the driver gives no checkpoints, the line now reads "no checkpoints from the driver".
+
+### Building
+- Patch tag tbc22.
+
 ## 0.3.15 (2026-12-10)
 
 **Graphics crash checks, for the GPU resets some RTX 50-series players get.** Needs a reinstall (**Reinstall now** in the launcher): the game's code and its SDK bundle changed (tbc23).

@@ -1,0 +1,24 @@
+diff --git a/include/rex/ui/vulkan/device.h b/include/rex/ui/vulkan/device.h
+--- a/include/rex/ui/vulkan/device.h
++++ b/include/rex/ui/vulkan/device.h
+@@ -203,6 +203,7 @@ class VulkanDevice {
+     // tbc: GPU crash diagnostics (VK_EXT_device_fault only with its deviceFault feature).
+     bool ext_EXT_device_fault = false;                  // #342
+     bool ext_NV_device_diagnostic_checkpoints = false;  // #207
++    bool ext_AMD_buffer_marker = false;                 // #180 (tbc 0023: GPU crash draw markers)
+   };
+ 
+   const Extensions& extensions() const { return extensions_; }
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -250,6 +250,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+       // markers a renderer can place in its command buffers to see how far the GPU got (#207, NVIDIA).
+       XE_UI_VULKAN_STRUCT_EXTENSION(EXT_device_fault)
+       XE_UI_VULKAN_STRUCT_EXTENSION(NV_device_diagnostic_checkpoints)
++      // tbc (0023): #180, markers written into a buffer as the GPU gets to them (NVIDIA has it too). NVIDIA's
++      // checkpoints came back empty after an RTX 50 page fault; these land in host memory and survive the loss.
++      XE_UI_VULKAN_STRUCT_EXTENSION(AMD_buffer_marker)
+       if (crash_diag) {
+         // #301 (NVIDIA): shader debug info, resource tracking and automatic checkpoints for those reports.
+         XE_UI_VULKAN_LOCAL_EXTENSION(NV_device_diagnostics_config)

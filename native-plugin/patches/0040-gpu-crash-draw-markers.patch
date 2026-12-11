@@ -1,0 +1,193 @@
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -2190,6 +2190,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+     c.number = checkpoint_next_, c.draw = stats_.draws, c.frame = stats_.presents, c.count = host_count;
+     c.vs = vshader->ucode_data_hash(), c.ps = pshader ? pshader->ucode_data_hash() : 0;
+     packet.checkpoint = checkpoint_next_;
++    packet.marks = crash_marks_.buffer;
+   }
+   BeginDrawQuery();
+   Rec([r = this, packet](VkCommandBuffer cmd) { packet.Record(r->vk_, cmd, true); });
+@@ -2250,6 +2251,7 @@ void Renderer::DrawPacket::Record(const Api& vk, VkCommandBuffer cmd, bool draw)
+   if (checkpoint && vk.vkCmdSetCheckpointNV) {
+     vk.vkCmdSetCheckpointNV(cmd, reinterpret_cast<const void*>(uintptr_t(checkpoint)));
+   }
++  if (checkpoint && marks) vk.vkCmdWriteBufferMarkerAMD(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, marks, 0, checkpoint);
+   if (dyn_mask & 1) vk.vkCmdSetViewport(cmd, 0, 1, &state.viewport);
+   if (dyn_mask & 2) vk.vkCmdSetScissor(cmd, 0, 1, &state.scissor);
+   if (dyn_mask & 4) vk.vkCmdSetDepthBias(cmd, state.bias[0], 0.0f, state.bias[1]);
+@@ -2267,6 +2269,7 @@ void Renderer::DrawPacket::Record(const Api& vk, VkCommandBuffer cmd, bool draw)
+   } else {
+     vk.vkCmdDraw(cmd, count, 1, 0, 0);
+   }
++  if (checkpoint && marks) vk.vkCmdWriteBufferMarkerAMD(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, marks, 4, checkpoint);
+ }
+ 
+ }  // namespace bots::gfx::vk
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -204,13 +204,19 @@ Renderer::Renderer(const rex::ui::vulkan::VulkanDevice* device, PhysicalMemory m
+     // draw, so they're only on with BOTS_GFX_CRASH_DIAG=1 (which also turns on the driver's own tracking, SDK 0022).
+     const char* v = std::getenv("BOTS_GFX_CRASH_DIAG");
+     const bool want = v && *v && *v != '0';
+-    crash_checkpoints_ = want && vk_.vkCmdSetCheckpointNV && vk_.vkGetQueueCheckpointDataNV;
++    // Draws are numbered when either kind of marker is there: the driver's checkpoints (NVIDIA) or our own, written
++    // into a host buffer (VK_AMD_buffer_marker; the buffer is made once the allocator is up, below).
++    crash_checkpoints_ = want && ((vk_.vkCmdSetCheckpointNV && vk_.vkGetQueueCheckpointDataNV) ||
++                                  vk_.vkCmdWriteBufferMarkerAMD);
+     if (crash_checkpoints_) checkpoint_draws_.resize(kCheckpointDraws);
+-    REXLOG_INFO("gfx native: GPU crash diagnostics: driver fault report {}, draw checkpoints {}",
++    REXLOG_INFO("gfx native: GPU crash diagnostics: driver fault report {}, draw checkpoints {}, draw markers {}",
+                 vk_.vkGetDeviceFaultInfoEXT ? "on" : "not available",
+-                crash_checkpoints_ ? "on (BOTS_GFX_CRASH_DIAG)"
+-                : want             ? "not available on this GPU"
+-                                   : "off (BOTS_GFX_CRASH_DIAG=1 turns them on)");
++                crash_checkpoints_ && vk_.vkCmdSetCheckpointNV ? "on (BOTS_GFX_CRASH_DIAG)"
++                : want                                         ? "not available on this GPU"
++                                                               : "off (BOTS_GFX_CRASH_DIAG=1 turns them on)",
++                crash_checkpoints_ && vk_.vkCmdWriteBufferMarkerAMD ? "on"
++                : want                                              ? "not available on this GPU"
++                                                                    : "off");
+   }
+   allocator_ = rex::ui::vulkan::CreateVmaAllocator(device_, false);
+   if (!allocator_) {
+@@ -309,6 +315,15 @@ Renderer::Renderer(const rex::ui::vulkan::VulkanDevice* device, PhysicalMemory m
+   }
+   UseSubmission(0);
+   ok_ = InitDrawing();
++  if (ok_ && crash_checkpoints_ && vk_.vkCmdWriteBufferMarkerAMD) {  // tbc: crash_marks_ (renderer.h)
++    if (CreateBuffer(crash_marks_, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
++      std::memset(crash_marks_.mapping, 0, 64);
++      vmaFlushAllocation(allocator_, crash_marks_.allocation, 0, VK_WHOLE_SIZE);
++    } else {
++      crash_marks_ = {};
++      REXLOG_WARN("gfx native: GPU crash diagnostics: couldn't make the draw marker buffer");
++    }
++  }
+   if (!ok_ && failure_.empty()) Fail("renderer setup failed");
+ }
+ 
+@@ -1184,6 +1199,7 @@ Renderer::~Renderer() {
+     if (submission.timing_pool) vk_.vkDestroyQueryPool(dev, submission.timing_pool, nullptr);
+     if (submission.occlusion_pool) vk_.vkDestroyQueryPool(dev, submission.occlusion_pool, nullptr);
+   }
++  if (crash_marks_.buffer) vmaDestroyBuffer(allocator_, crash_marks_.buffer, crash_marks_.allocation);
+   if (texture_pool_) vmaDestroyPool(allocator_, texture_pool_);
+   if (allocator_) vmaDestroyAllocator(allocator_);
+ }
+@@ -1442,7 +1458,7 @@ void Renderer::ReportDeviceLost(const char* where) {
+       points.resize(n);
+     }
+     if (points.empty()) {
+-      REXLOG_ERROR("gfx native: GPU fault: no checkpoints reached{}",
++      REXLOG_ERROR("gfx native: GPU fault: no checkpoints from the driver{}",
+                    crash_checkpoints_ ? "" : " (draw checkpoints are off: BOTS_GFX_CRASH_DIAG=1)");
+     }
+     for (const VkCheckpointDataNV& p : points) {
+@@ -1466,6 +1482,56 @@ void Renderer::ReportDeviceLost(const char* where) {
+       }
+     }
+   }
++  ReportDrawMarks();
++}
++
++// tbc: what the GPU wrote into crash_marks_ before it stopped: the last draw that started and the last one that
++// finished (with everything before it). The faulting work is after the finished one and up to the started one.
++void Renderer::ReportDrawMarks() {
++  if (!crash_marks_.mapping) return;
++  vmaInvalidateAllocation(allocator_, crash_marks_.allocation, 0, VK_WHOLE_SIZE);
++  uint32_t marks[2];
++  std::memcpy(marks, crash_marks_.mapping, sizeof(marks));
++  const uint32_t started = marks[0], finished = marks[1];
++  auto find = [&](uint32_t number) -> const CheckpointDraw* {
++    if (!number) return nullptr;
++    const CheckpointDraw& c = checkpoint_draws_[number & (kCheckpointDraws - 1)];
++    return c.number == number ? &c : nullptr;
++  };
++  auto describe = [&](const char* what, uint32_t number) {
++    if (const CheckpointDraw* d = find(number)) {
++      REXLOG_ERROR("gfx native: GPU fault: {} draw {} of frame {}, {} vertices: vs {:016X} ps {:016X} (marker {}, "
++                   "{} draws recorded after it)",
++                   what, d->draw, d->frame, d->count, d->vs, d->ps, number, checkpoint_next_ - number);
++    } else {
++      REXLOG_ERROR("gfx native: GPU fault: {} marker {} (too old to look up)", what, number);
++    }
++  };
++  if (!started) {
++    REXLOG_ERROR("gfx native: GPU fault: draw markers: no draw started ({} numbered)", checkpoint_next_);
++    return;
++  }
++  describe("last draw started:", started);
++  if (!finished) {
++    REXLOG_ERROR("gfx native: GPU fault: no draw finished");
++  } else {
++    describe("last draw finished:", finished);
++  }
++  if (started == finished) {
++    REXLOG_ERROR("gfx native: GPU fault: every draw that started finished: the fault is in other work (a copy, "
++                 "resolve or fill) after it");
++    return;
++  }
++  // The draws between: the one after the finished one first (where a single fault usually is), up to 8.
++  uint32_t shown = 0;
++  for (uint32_t n = finished + 1; n != started + 1 && shown < 8; ++n) {
++    if (!n) continue;
++    describe(n == finished + 1 ? "unfinished draw (first):" : "unfinished draw:", n);
++    ++shown;
++  }
++  if (started - finished > shown) {
++    REXLOG_ERROR("gfx native: GPU fault: {} more unfinished draws up to the last started", started - finished - shown);
++  }
+ }
+ 
+ void Renderer::Finish() {
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -1075,6 +1075,7 @@ class Renderer : public Pm4Sink {
+   struct DrawPacket {
+     bool bind_pipeline = false, indexed = false;
+     uint32_t checkpoint = 0;  // tbc: BOTS_GFX_CRASH_DIAG's marker for this draw (0: none)
++    VkBuffer marks = VK_NULL_HANDLE;  // tbc: where the GPU writes it as the draw starts and finishes (crash_marks_)
+     VkPipeline pipeline = VK_NULL_HANDLE;
+     VkPipelineLayout layout = VK_NULL_HANDLE;
+     VkDescriptorSet sets[4] = {};
+@@ -1096,7 +1097,12 @@ class Renderer : public Pm4Sink {
+   bool crash_checkpoints_ = false;
+   uint32_t checkpoint_next_ = 0;
+   std::vector<CheckpointDraw> checkpoint_draws_;
++  // tbc: the GPU writes each draw's checkpoint number here as the draw starts (uint32 0, top of pipe) and once it
++  // and everything before it have finished (uint32 1, bottom of pipe). Host memory, read by ReportDeviceLost: the
++  // fault is in the draws between the two. NVIDIA's driver gave no checkpoints after an RTX 50 page fault (11 Dec).
++  Buffer crash_marks_;
+   bool device_lost_reported_ = false;
++  void ReportDrawMarks();  // tbc: part of ReportDeviceLost (renderer.cpp)
+   VkDescriptorPool persistent_pool_ = VK_NULL_HANDLE, transient_pool_ = VK_NULL_HANDLE;
+   VkDescriptorSet shared_set_ = VK_NULL_HANDLE;
+   std::array<VkDescriptorSet, kSubmissions> constant_sets_{};  // per ring (draw.cpp)
+diff --git a/src/gfx/vk/vk_api.h b/src/gfx/vk/vk_api.h
+--- a/src/gfx/vk/vk_api.h
++++ b/src/gfx/vk/vk_api.h
+@@ -93,6 +93,9 @@ struct Api {
+   PFN_vkGetDeviceFaultInfoEXT vkGetDeviceFaultInfoEXT = nullptr;
+   PFN_vkCmdSetCheckpointNV vkCmdSetCheckpointNV = nullptr;
+   PFN_vkGetQueueCheckpointDataNV vkGetQueueCheckpointDataNV = nullptr;
++  // tbc: markers the GPU writes into a buffer as it goes (VK_AMD_buffer_marker, also on NVIDIA; SDK patch 0023). The
++  // buffer is in host memory, so it can still be read after a device loss, unlike the driver's checkpoints.
++  PFN_vkCmdWriteBufferMarkerAMD vkCmdWriteBufferMarkerAMD = nullptr;
+ 
+   // False if any function is missing.
+   bool Load(const rex::ui::vulkan::VulkanDevice& device) {
+@@ -123,6 +126,10 @@ struct Api {
+       vkGetQueueCheckpointDataNV = reinterpret_cast<PFN_vkGetQueueCheckpointDataNV>(
+           ifn.vkGetDeviceProcAddr(device.device(), "vkGetQueueCheckpointDataNV"));
+     }
++    if (device.extensions().ext_AMD_buffer_marker) {
++      vkCmdWriteBufferMarkerAMD = reinterpret_cast<PFN_vkCmdWriteBufferMarkerAMD>(
++          ifn.vkGetDeviceProcAddr(device.device(), "vkCmdWriteBufferMarkerAMD"));
++    }
+     return ok && vkGetPhysicalDeviceFormatProperties;
+   }
+ };

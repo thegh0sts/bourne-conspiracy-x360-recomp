@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.18 (2026-12-12)
+
+**A likely fix for the RTX 50 series crash.** Needs a reinstall (**Reinstall now** in the launcher): the renderer changed (SDK bundle tbc26).
+
+### Graphics crashes
+- The first report with NVIDIA Aftermath (RTX 5070 Ti, Paris car chase, 0.3.17) found the fault: "SM Error accessing address 0" in pixel shader ps 45848E25D8EA8A57 (the 3,669-vertex draw), at the end of the shader, where the alpha test and alpha-to-coverage run. All four pixel shaders running at the fault use the guest's kill instruction, which the translator turns into `OpDemoteToHelperInvocation` (the pixel stops writing but keeps running, so derivatives stay valid). The SPIR-V on an RTX 4080 at the same render scale hashes the same as the player's, so the shader code is identical; only the card differs. `tools/aftermath_decode.py` (new) decodes a dump to JSON with NVIDIA's library and maps the faulting instruction onto the SPIR-V (`BOTS_DUMP_SPIRV`).
+- **No demote on RTX 50** (renderer patch `0042-no-demote-on-rtx50`): on NVIDIA Blackwell (device IDs 0x2B00-0x2FFF) the translator records a kill in a variable and kills the pixel at the end of the shader instead (its path for GPUs without demote: the same picture, derivatives stay valid). Other GPUs keep demote. `BOTS_GFX_DEMOTE=0` uses the new path on any GPU, `=1` keeps demote everywhere; the log says which (`gfx native: pixel kills ...`). Tested on an RTX 4080 SUPER with `BOTS_GFX_DEMOTE=0`: the car chase looked as usual (cut-out edges included), no errors.
+- README: the RTX 50 known issue says 0.3.18 should fix it, and how to report if it doesn't.
+
+### Building
+- SDK bundle tbc26 (patch 0042; Nsight Aftermath's DLL still in its bin).
+
 ## 0.3.17 (2026-12-12)
 
 **NVIDIA's crash recorder for the RTX 50 series crash.** Needs a reinstall (**Reinstall now** in the launcher): the game's code and the SDK bundle changed (tbc25).

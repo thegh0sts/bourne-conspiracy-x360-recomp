@@ -1,0 +1,27 @@
+diff --git a/src/gfx/vk/shaders.cpp b/src/gfx/vk/shaders.cpp
+--- a/src/gfx/vk/shaders.cpp
++++ b/src/gfx/vk/shaders.cpp
+@@ -43,6 +43,23 @@ bool EnvFlag(const char* name, bool fallback) {
+ rg::SpirvShaderTranslator::Features TranslatorFeatures(const rex::ui::vulkan::VulkanDevice* device) {
+   rg::SpirvShaderTranslator::Features features(device);
+   features.render_scale = RenderScale(device);
++  // tbc (0042): RTX 50 (Blackwell) GPU resets (12 Dec 2026). NVIDIA Aftermath's dump from an RTX 5070 Ti: "SM Error
++  // accessing address 0" at the end of a pixel shader (the alpha test / alpha-to-coverage epilogue) that had demoted
++  // pixels to helper invocations earlier (the guest's kill instruction -> OpDemoteToHelperInvocation); all four
++  // shaders running at the fault demote, and RTX 40 cards run the same shaders fine. Without demote the translator
++  // remembers the kill in a variable and kills at the end instead (its path for GPUs without demote: the same
++  // result, derivatives stay valid). Off on NVIDIA Blackwell by default (device IDs 0x2B00-0x2FFF);
++  // BOTS_GFX_DEMOTE=0 turns demote off everywhere, =1 keeps it on everywhere.
++  const bool blackwell = device && device->properties().vendorID == 0x10DE &&
++                         device->properties().deviceID >= 0x2B00 && device->properties().deviceID < 0x3000;
++  const bool demote = EnvFlag("BOTS_GFX_DEMOTE", !blackwell);
++  if (!demote) features.demote_to_helper_invocation = false;
++  static std::atomic<bool> logged{false};
++  if (!logged.exchange(true)) {
++    REXLOG_INFO("gfx native: pixel kills {}", !demote ? "deferred to the end of the shader (no demote to helper: "
++                                                        "RTX 50 / BOTS_GFX_DEMOTE=0)"
++                                              : "demote to helper invocations (BOTS_GFX_DEMOTE=0 defers them)");
++  }
+   features.fragment_contraction = EnvFlag("BOTS_GFX_PS_CONTRACTION", true);
+ #ifdef __APPLE__
+   features.vertex_contraction = EnvFlag("BOTS_GFX_VS_CONTRACTION", true);

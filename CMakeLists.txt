@@ -5,9 +5,9 @@
 cmake_minimum_required(VERSION 3.25)
 # The release number. Shown in the log's first line (version_log.cpp); keep it the same as VERSION in
 # installer/tbc_launcher.py.
-project(tbc VERSION 0.3.16 LANGUAGES CXX)
+project(tbc VERSION 0.3.17 LANGUAGES CXX)
 # The release name, which can carry a suffix CMake's VERSION can't (0.2.4-1).
-set(TBC_RELEASE "0.3.16")
+set(TBC_RELEASE "0.3.17")
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,7 @@ set(TBC_SOURCES
     src/fps_overlay.cpp
     src/crash_win.cpp
     src/gpu_lost.cpp
+    src/aftermath.cpp
     src/gpu_wait_hook.cpp
     src/display_refresh.cpp
     src/debug_tools.cpp
@@ -120,6 +121,16 @@ add_custom_command(TARGET tbc POST_BUILD
         "-DDST=$<TARGET_FILE_DIR:tbc>"
         -P ${CMAKE_BINARY_DIR}/copy_if_exists.cmake
     VERBATIM)
+# NVIDIA Nsight Aftermath (src/aftermath.cpp: GPU crash dumps with Graphics crash checks on), when the SDK bundle
+# has it in bin/ (installer/build_installer.bat puts it there). NVIDIA's DLL, never in this repository.
+if(WIN32)
+    add_custom_command(TARGET tbc POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DSRC=${TBC_SDK_BIN}/GFSDK_Aftermath_Lib.x64.dll"
+            "-DDST=$<TARGET_FILE_DIR:tbc>"
+            -P ${CMAKE_BINARY_DIR}/copy_if_exists.cmake
+        VERBATIM)
+endif()
 
 # Linux: the game finds its shared libraries next to itself (the SDK sets the RPATH to $ORIGIN),
 # but the SDK's setup only copies them there on Windows and macOS. Copy the runtime (and Tracy,

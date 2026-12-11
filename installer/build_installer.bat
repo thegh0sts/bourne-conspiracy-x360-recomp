@@ -27,7 +27,7 @@ set "SDK_FOLDER=%~1"
 if "%SDK_FOLDER%"=="" if exist "C:\rexglue-src\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=C:\rexglue-src\rexglue-sdk\out\install\win-amd64"
 rem Name of the bundled SDK: bump the suffix whenever the SDK build changes, so existing
 rem installs replace their SDK on the next install or repair.
-set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc24-win-amd64.zip"
+set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc25-win-amd64.zip"
 
 echo Collecting project files into payload\project ...
 if exist payload rmdir /s /q payload
@@ -72,6 +72,11 @@ if defined SDK_ZIP (
     echo "%SDK_FOLDER%" doesn't look like a ReXGlue SDK install.
     exit /b 1
   )
+  rem NVIDIA Nsight Aftermath's DLL (GPU crash dumps, src\aftermath.cpp) goes into the SDK's bin\, so the bundle
+  rem carries it and the game's build copies it beside tbc.exe. NVIDIA's licence lets it ship with the game, not in
+  rem the repository: it comes from the SDK download (TBC_AFTERMATH_DLL, else an NVIDIA_Nsight_Aftermath_SDK_*
+  rem folder beside this repository).
+  call :aftermath
   echo Packing the SDK from %SDK_FOLDER% ...
   mkdir payload\sdk
   rem Without share\vulkan (the Vulkan registry: reference data nothing reads at build or run time).
@@ -86,6 +91,21 @@ echo Building the installer ...
 
 echo.
 echo Done: %~dp0dist\BourneConspiracy.exe
+exit /b 0
+
+:aftermath
+set "AFTERMATH_DLL=%TBC_AFTERMATH_DLL%"
+if not defined AFTERMATH_DLL for /d %%D in ("%~dp0..\..\NVIDIA_Nsight_Aftermath_SDK_*") do if exist "%%D\lib\x64\GFSDK_Aftermath_Lib.x64.dll" set "AFTERMATH_DLL=%%D\lib\x64\GFSDK_Aftermath_Lib.x64.dll"
+if defined AFTERMATH_DLL if exist "%AFTERMATH_DLL%" (
+  echo Nsight Aftermath: %AFTERMATH_DLL%
+  copy /y "%AFTERMATH_DLL%" "%SDK_FOLDER%\bin\" >nul
+  exit /b 0
+)
+if exist "%SDK_FOLDER%\bin\GFSDK_Aftermath_Lib.x64.dll" (
+  echo Nsight Aftermath: already in the SDK's bin
+  exit /b 0
+)
+echo WARNING: GFSDK_Aftermath_Lib.x64.dll not found ^(set TBC_AFTERMATH_DLL^): the bundle has no GPU crash dumps.
 exit /b 0
 
 :missing

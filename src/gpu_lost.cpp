@@ -21,8 +21,13 @@
 // And what the driver said (10 Dec): when the renderer sees the device lost it asks the driver for its fault report
 // (VK_EXT_device_fault) and, with BOTS_GFX_CRASH_DIAG=1, which draw the GPU last started and finished (NVIDIA
 // checkpoints), and logs it as "gfx native: GPU fault: ..." (native-plugin patch 0039, SDK patch 0022).
+//
+// And NVIDIA Aftermath's dump (12 Dec, with the checks on and its DLL beside tbc.exe; aftermath.cpp): before writing
+// the crash file this waits (up to 8 s) for the driver to finish it, and the file gets what it found.
 
 #include "gpu_lost.h"
+
+#include "aftermath.h"
 
 #include <atomic>
 #include <chrono>
@@ -145,6 +150,7 @@ void WriteReport(size_t failures, const Recent& recent, std::chrono::steady_cloc
                "See game.log around the first \"VulkanPresenter: Failed to submit command buffers\".\n\n%s\n",
                failures, kMessage);
   WriteRecent(f, recent, reset);
+  tbc::aftermath::WriteReport(f);
   std::fclose(f);
 }
 
@@ -153,6 +159,7 @@ void Close(size_t failures, Recent recent, std::chrono::steady_clock::time_point
       "GPU stopped responding: the graphics driver was reset (TDR) and the presenter failed {} times in 3 s. The "
       "game can't draw any more and closes now (logs\\crash-<pid>.txt written).",
       failures);
+  tbc::aftermath::WaitForDump(8000);  // NVIDIA's crash dump, when on: its findings go in the file
   spdlog::apply_all([](const std::shared_ptr<spdlog::logger>& l) { l->flush(); });
   WriteReport(failures, recent, reset);
 #ifdef _WIN32

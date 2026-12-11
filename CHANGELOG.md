@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.17 (2026-12-12)
+
+**NVIDIA's crash recorder for the RTX 50 series crash.** Needs a reinstall (**Reinstall now** in the launcher): the game's code and the SDK bundle changed (tbc25).
+
+### Graphics crashes
+- Status: three players with RTX 50 cards (5060 Ti, 5070, 5070 Ti) get a GPU reset at fixed spots (the Paris car chase, the yacht's submarine button). Every report shows the same fault, a shader reading GPU address 0 ("read of an invalid address"); the RTX 5070 player's reports (1080p, FOV 100, 60 FPS, FXAA) rule out field of view, render scale, anti-aliasing, upscaler and frame rate. An RTX 4080 SUPER on the same driver plays the same scenes without a reset, and Vulkan's validation layer (core, synchronization and GPU-assisted checks) finds nothing wrong there. 0.3.16's draw markers narrowed it to ~24 draws in flight, not one.
+- **NVIDIA Nsight Aftermath** (`src/aftermath.cpp`): with **Graphics crash checks** on, the game turns on NVIDIA's GPU crash dumps before the Vulkan device is made. On a GPU crash the driver's dump is saved as `logs\crash-<pid>.nv-gpudmp` (in the launcher's crash report zip) and decoded into the crash file under "What NVIDIA Aftermath found": the faulting address and the resource there (size, format, already destroyed) or none, and the shaders that were running, by name. The crash watcher waits up to 8 s for the dump before closing. Windows only; nothing runs with the checks off.
+- **Shader names for the dump** (renderer patch `0041-aftermath-shader-names`): the renderer hands each shader's SPIR-V and name to the game as it makes it: game shaders by microcode hash (as in the draw markers), its own as "transfer SRC a DST b", "present", "SMAA edges", "scene fill MODE m" and so on.
+- NVIDIA's types are declared in our code (the SDK's headers aren't redistributable). `GFSDK_Aftermath_Lib.x64.dll` ships in the SDK bundle's bin and is copied beside tbc.exe by the game's build; it isn't in this repository. Notice in `licenses/NVIDIA-Nsight-Aftermath-NOTICE.txt`.
+- README: the RTX 50 known issue now says what's known and how to send a report.
+
+### Building
+- `installer/build_installer.bat` puts `GFSDK_Aftermath_Lib.x64.dll` into the SDK's bin before packing (`TBC_AFTERMATH_DLL`, else an `NVIDIA_Nsight_Aftermath_SDK_*` folder beside the repository), and warns if it can't find it. SDK bundle tbc25.
+
 ## 0.3.16 (2026-12-11)
 
 **Graphics crash checks now name the draw the graphics card stopped on.** Needs a reinstall (**Reinstall now** in the launcher): the SDK bundle changed (tbc24).

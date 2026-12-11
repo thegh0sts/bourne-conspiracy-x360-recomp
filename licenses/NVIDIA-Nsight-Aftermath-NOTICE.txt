@@ -1,0 +1,14 @@
+NVIDIA Nsight Aftermath SDK
+===========================
+
+GFSDK_Aftermath_Lib.x64.dll, shipped beside tbc.exe, is part of the NVIDIA Nsight Aftermath SDK
+(2026.3), Copyright (c) NVIDIA Corporation. All rights reserved.
+
+It is redistributed, unmodified, under the NVIDIA Nsight Aftermath SDK License Agreement, which
+permits distributing the SDK's runtime libraries as part of an application. It is NVIDIA's software:
+it is not covered by this project's own licence, and it may not be modified, reverse engineered or
+redistributed on its own.
+
+The game uses it only when "Graphics crash checks" is turned on in the launcher (Game files tab), to
+record what the graphics card was doing if it crashes (a GPU crash dump). This application is not
+sponsored or endorsed by NVIDIA.

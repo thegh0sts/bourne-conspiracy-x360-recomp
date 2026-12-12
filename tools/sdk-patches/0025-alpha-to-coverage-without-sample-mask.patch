@@ -1,0 +1,98 @@
+diff --git a/include/rex/graphics/pipeline/shader/spirv_translator.h b/include/rex/graphics/pipeline/shader/spirv_translator.h
+--- a/include/rex/graphics/pipeline/shader/spirv_translator.h
++++ b/include/rex/graphics/pipeline/shader/spirv_translator.h
+@@ -410,6 +410,11 @@
+     // Host pixels per guest pixel of a fractional render resolution (below 1; on top of the integer draw
+     // resolution scale): pixel shader positions (param gen) are divided by it to stay in guest pixels.
+     float render_scale = 1.0f;
++    // tbc (0025): alpha to coverage through the gl_SampleMask output. False: no gl_SampleMask; a pixel whose alpha
++    // covers no sample is killed, one that covers any keeps full coverage (the same picture with single-sampled
++    // render targets). NVIDIA GPUs reset in pixel shaders that write gl_SampleMask and kill pixels (an SM error at
++    // address 0 on the final return; RTX 50 with demote, RTX 40 too without it).
++    bool sample_mask_output = true;
+   };
+ 
+   SpirvShaderTranslator(const Features& features, bool native_2x_msaa_with_attachments,
+@@ -961,6 +966,8 @@
+   spv::Id output_fragment_depth_;
+   // For host render targets and only when needed - int[1].
+   spv::Id output_fragment_sample_mask_;
++  // tbc (0025): alpha to coverage done by killing only (Features::sample_mask_output false).
++  bool alpha_to_coverage_kill_only_ = false;
+ 
+   std::vector<spv::Id> main_interface_;
+   spv::Function* function_main_;
+diff --git a/src/graphics/pipeline/shader/spirv_translator.cpp b/src/graphics/pipeline/shader/spirv_translator.cpp
+--- a/src/graphics/pipeline/shader/spirv_translator.cpp
++++ b/src/graphics/pipeline/shader/spirv_translator.cpp
+@@ -131,6 +131,7 @@
+   output_per_vertex_ = spv::NoResult;
+   output_fragment_depth_ = spv::NoResult;
+   output_fragment_sample_mask_ = spv::NoResult;
++  alpha_to_coverage_kill_only_ = false;
+ 
+   sampler_bindings_.clear();
+   texture_bindings_.clear();
+@@ -2920,7 +2921,8 @@
+ 
+   // Sample mask input.
+   if (edram_fragment_shader_interlock_ || IsSampleRate() ||
+-      (alpha_to_coverage_possible && features_.sample_rate_shading)) {
++      (alpha_to_coverage_possible && features_.sample_rate_shading &&
++       features_.sample_mask_output)) {
+     // SampleMask depends on SampleRateShading in some SPIR-V revisions.
+     builder_->addCapability(spv::CapabilitySampleRateShading);
+   }
+@@ -2969,6 +2971,7 @@
+     }
+     output_fragment_depth_ = spv::NoResult;
+     output_fragment_sample_mask_ = spv::NoResult;
++    alpha_to_coverage_kill_only_ = false;
+     if (current_shader().writes_depth() || float24_depth_conversion) {
+       output_fragment_depth_ = builder_->createVariable(spv::NoPrecision, spv::StorageClassOutput,
+                                                         type_float_, "gl_FragDepth");
+@@ -2976,7 +2979,9 @@
+                               spv::BuiltInFragDepth);
+       main_interface_.push_back(output_fragment_depth_);
+     }
+-    if (alpha_to_coverage_possible && features_.sample_rate_shading) {
++    if (alpha_to_coverage_possible && features_.sample_rate_shading && !features_.sample_mask_output) {
++      alpha_to_coverage_kill_only_ = true;
++    } else if (alpha_to_coverage_possible && features_.sample_rate_shading) {
+       output_fragment_sample_mask_ = builder_->createVariable(
+           spv::NoPrecision, spv::StorageClassOutput,
+           builder_->makeArrayType(type_int_, builder_->makeUintConstant(1), 0), "gl_SampleMask");
+diff --git a/src/graphics/pipeline/shader/spirv_translator_rb.cpp b/src/graphics/pipeline/shader/spirv_translator_rb.cpp
+--- a/src/graphics/pipeline/shader/spirv_translator_rb.cpp
++++ b/src/graphics/pipeline/shader/spirv_translator_rb.cpp
+@@ -588,7 +588,8 @@
+     if_alpha_test_function_is_non_always.makeEndIf();
+ 
+     // Alpha to coverage.
+-    if (edram_fragment_shader_interlock_ || output_fragment_sample_mask_ != spv::NoResult) {
++    if (edram_fragment_shader_interlock_ || output_fragment_sample_mask_ != spv::NoResult ||
++        alpha_to_coverage_kill_only_) {
+       id_vector_temp_.clear();
+       id_vector_temp_.push_back(builder_->makeIntConstant(kSystemConstantAlphaToMask));
+       spv::Id alpha_to_mask = builder_->createLoad(
+@@ -764,12 +765,14 @@
+           builder_->createNoResultOp(spv::OpKill);
+           // OpKill terminates the block.
+           alpha_to_coverage_kill_if.makeEndIf(false);
+-          id_vector_temp_.clear();
+-          id_vector_temp_.push_back(const_int_0_);
+-          builder_->createStore(
+-              builder_->createUnaryOp(spv::OpBitcast, type_int_, alpha_to_coverage_mask),
+-              builder_->createAccessChain(spv::StorageClassOutput, output_fragment_sample_mask_,
+-                                          id_vector_temp_));
++          if (output_fragment_sample_mask_ != spv::NoResult) {
++            id_vector_temp_.clear();
++            id_vector_temp_.push_back(const_int_0_);
++            builder_->createStore(
++                builder_->createUnaryOp(spv::OpBitcast, type_int_, alpha_to_coverage_mask),
++                builder_->createAccessChain(spv::StorageClassOutput, output_fragment_sample_mask_,
++                                            id_vector_temp_));
++          }
+         }
+       }
+       if_alpha_to_coverage_enabled.makeEndIf();

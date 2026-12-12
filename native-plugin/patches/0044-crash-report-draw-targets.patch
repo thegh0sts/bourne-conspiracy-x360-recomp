@@ -1,0 +1,46 @@
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -2189,6 +2189,8 @@
+     CheckpointDraw& c = checkpoint_draws_[checkpoint_next_ & (kCheckpointDraws - 1)];
+     c.number = checkpoint_next_, c.draw = stats_.draws, c.frame = stats_.presents, c.count = host_count;
+     c.vs = vshader->ucode_data_hash(), c.ps = pshader ? pshader->ucode_data_hash() : 0;
++    for (uint32_t i = 0; i < 4; ++i) c.color[i] = uint32_t(key.color[i]), c.write_mask[i] = key.write_mask[i];
++    c.depth = uint32_t(key.depth);
+     packet.checkpoint = checkpoint_next_;
+     packet.marks = crash_marks_.buffer;
+   }
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -1500,9 +1500,15 @@
+   };
+   auto describe = [&](const char* what, uint32_t number) {
+     if (const CheckpointDraw* d = find(number)) {
+-      REXLOG_ERROR("gfx native: GPU fault: {} draw {} of frame {}, {} vertices: vs {:016X} ps {:016X} (marker {}, "
+-                   "{} draws recorded after it)",
+-                   what, d->draw, d->frame, d->count, d->vs, d->ps, number, checkpoint_next_ - number);
++      // tbc (0044): and its targets: "c" colour formats / write masks (VkFormat numbers, "-" = none bound), depth.
++      std::string targets = "c";
++      for (uint32_t i = 0; i < 4; ++i) {
++        targets += d->color[i] ? " " + std::to_string(d->color[i]) + "/" + std::to_string(d->write_mask[i]) : " -";
++      }
++      targets += d->depth ? " depth " + std::to_string(d->depth) : " no depth";
++      REXLOG_ERROR("gfx native: GPU fault: {} draw {} of frame {}, {} vertices: vs {:016X} ps {:016X}, targets {} "
++                   "(marker {}, {} draws recorded after it)",
++                   what, d->draw, d->frame, d->count, d->vs, d->ps, targets, number, checkpoint_next_ - number);
+     } else {
+       REXLOG_ERROR("gfx native: GPU fault: {} marker {} (too old to look up)", what, number);
+     }
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -1093,6 +1093,8 @@
+   struct CheckpointDraw {
+     uint64_t vs = 0, ps = 0, draw = 0, frame = 0;
+     uint32_t count = 0, number = 0;
++    // tbc (0044): the draw's pipeline targets: colour formats (VkFormat, 0 = none bound), their write masks, depth.
++    uint32_t color[4] = {}, write_mask[4] = {}, depth = 0;
+   };
+   static constexpr uint32_t kCheckpointDraws = 1u << 16;
+   bool crash_checkpoints_ = false;

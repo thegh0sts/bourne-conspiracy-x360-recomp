@@ -89,7 +89,7 @@ constexpr char kMessage[] =
     "  - Launcher, Graphics tab: set Render threads to 1.\n"
     "  - Close OBS (or turn off its game capture) and other overlays.\n"
     "  - Update your graphics driver.\n\n"
-    "To report it: launcher, Game files tab, Save crash report.";
+    "To report it: launcher, Game setup tab, Save crash report.";
 
 std::atomic<bool> g_triggered{false};
 

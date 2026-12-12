@@ -13,7 +13,7 @@ import re
 
 LANGUAGE_CODES = ("en", "de", "fr", "es", "it", "ru")
 NATIVE_NAMES = {"en": "English", "de": "Deutsch", "fr": "Français", "es": "Español", "it": "Italiano", "ru": "Русский"}
-# The game's language setting (the launcher's Game files tab) -> a launcher language.
+# The game's language setting (the launcher's Game setup tab) -> a launcher language.
 # Russian is the Russian disc's (editions/README.md).
 GAME_LANGUAGE_CODE = {"English": "en", "German": "de", "French": "fr", "Spanish": "es", "Italian": "it",
                       "Russian": "ru"}
@@ -126,12 +126,12 @@ TEXT = {
         'Novedades',
         'Novità',
         'Что нового'),
-    'Game files': (
-        'Spieldateien',
-        'Fichiers du jeu',
-        'Archivos del juego',
-        'File di gioco',
-        'Файлы игры'),
+    'Game setup': (
+        'Spieleinrichtung',
+        'Configuration du jeu',
+        'Configuración del juego',
+        'Configurazione del gioco',
+        'Настройка игры'),
     'Display': (
         'Anzeige',
         'Affichage',
@@ -174,6 +174,144 @@ TEXT = {
         'Instalado en {folder}',
         'Installato in {folder}',
         'Установлено в {folder}'),
+    'Shadow resolution': (
+        'Schattenauflösung',
+        'Résolution des ombres',
+        'Resolución de sombras',
+        'Risoluzione delle ombre',
+        'Разрешение теней'),
+    'Sharper shadows of characters and objects, near and far. Costs some frame rate; 4x the most.': (
+        'Schärfere Schatten von Figuren und Objekten, nah und fern. Kostet etwas Bildrate, 4x am meisten.',
+        "Des ombres plus nettes pour les personnages et les objets, de près comme de loin. Coûte un peu d'images par seconde ; 4x le plus.",
+        'Sombras más nítidas de personajes y objetos, cerca y lejos. Cuesta algo de velocidad de fotogramas; 4x, la que más.',
+        "Ombre più nitide di personaggi e oggetti, vicine e lontane. Costa un po' di frame rate; 4x più di tutti.",
+        'Более чёткие тени персонажей и предметов, вблизи и вдали. Немного снижает частоту кадров, 4x — сильнее всего.'),
+    'Restore saves...': (
+        'Spielstände wiederherstellen...',
+        'Restaurer les sauvegardes...',
+        'Restaurar partidas...',
+        'Ripristina salvataggi...',
+        'Восстановить сохранения...'),
+    'Restore saves': (
+        'Spielstände wiederherstellen',
+        'Restaurer les sauvegardes',
+        'Restaurar partidas',
+        'Ripristina salvataggi',
+        'Восстановить сохранения'),
+    "Close the game first: it's still running.": (
+        'Beende zuerst das Spiel: Es läuft noch.',
+        "Fermez d'abord le jeu : il est encore en cours.",
+        'Cierra primero el juego: sigue abierto.',
+        'Chiudi prima il gioco: è ancora in esecuzione.',
+        'Сначала закройте игру: она ещё запущена.'),
+    'Choose a saves backup': (
+        'Spielstand-Sicherung wählen',
+        'Choisir une sauvegarde de vos parties',
+        'Elegir una copia de seguridad de partidas',
+        'Scegli un backup dei salvataggi',
+        'Выберите резервную копию сохранений'),
+    'Saves backups': (
+        'Spielstand-Sicherungen',
+        'Sauvegardes des parties',
+        'Copias de seguridad de partidas',
+        'Backup dei salvataggi',
+        'Резервные копии сохранений'),
+    "{file} isn't a saves backup made by the launcher.": (
+        '{file} ist keine Spielstand-Sicherung des Launchers.',
+        "{file} n'est pas une sauvegarde de parties faite par le lanceur.",
+        '{file} no es una copia de seguridad de partidas hecha por el launcher.',
+        '{file} non è un backup dei salvataggi creato dal launcher.',
+        '{file} — не резервная копия сохранений, созданная лаунчером.'),
+    'Replace your saves with the backup {file}?\n\nYour current saves are backed up first, so you can go back to them.': (
+        'Deine Spielstände durch die Sicherung {file} ersetzen?\n\nDeine jetzigen Spielstände werden vorher gesichert, damit du zu ihnen zurückkehren kannst.',
+        "Remplacer vos sauvegardes par la copie {file} ?\n\nVos sauvegardes actuelles sont d'abord copiées, pour pouvoir y revenir.",
+        '¿Sustituir tus partidas por la copia {file}?\n\nAntes se hace una copia de tus partidas actuales, para que puedas volver a ellas.',
+        'Sostituire i salvataggi con il backup {file}?\n\nPrima viene fatto un backup dei salvataggi attuali, così puoi tornare a quelli.',
+        'Заменить сохранения резервной копией {file}?\n\nТекущие сохранения сначала будут скопированы, так что к ним можно будет вернуться.'),
+    "Couldn't restore the saves: {error}": (
+        'Die Spielstände konnten nicht wiederhergestellt werden: {error}',
+        'Impossible de restaurer les sauvegardes : {error}',
+        'No se pudieron restaurar las partidas: {error}',
+        'Impossibile ripristinare i salvataggi: {error}',
+        'Не удалось восстановить сохранения: {error}'),
+    'Restored {file}.': (
+        '{file} wiederhergestellt.',
+        '{file} restaurée.',
+        '{file} restaurada.',
+        '{file} ripristinato.',
+        '{file} восстановлена.'),
+    'Your saves from before are in {backup}.': (
+        'Deine vorherigen Spielstände sind in {backup}.',
+        "Vos sauvegardes d'avant sont dans {backup}.",
+        'Tus partidas de antes están en {backup}.',
+        'I salvataggi di prima sono in {backup}.',
+        'Прежние сохранения лежат в {backup}.'),
+    'Saved {file} to {folder}.\n\nTo put it back, use Restore saves... on this tab.': (
+        '{file} in {folder} gespeichert.\n\nZum Zurückholen: Spielstände wiederherstellen... auf diesem Tab.',
+        '{file} enregistrée dans {folder}.\n\nPour la remettre : Restaurer les sauvegardes... dans cet onglet.',
+        '{file} guardada en {folder}.\n\nPara recuperarla: Restaurar partidas... en esta pestaña.',
+        '{file} salvato in {folder}.\n\nPer ripristinarlo: Ripristina salvataggi... in questa scheda.',
+        '{file} сохранён в {folder}.\n\nЧтобы вернуть его, нажмите «Восстановить сохранения...» на этой вкладке.'),
+    'Mission': (
+        'Mission',
+        'Mission',
+        'Misión',
+        'Missione',
+        'Миссия'),
+    'Black bars in in-game cutscenes': (
+        'Schwarze Balken in Zwischensequenzen im Spiel',
+        'Bandes noires dans les cinématiques en jeu',
+        'Franjas negras en las escenas del juego',
+        'Bande nere nelle scene di gioco',
+        'Чёрные полосы в игровых роликах'),
+    'Off: in-game cutscenes stay full screen. Video cutscenes keep their own bars.': (
+        'Aus: Zwischensequenzen im Spiel bleiben im Vollbild. Video-Zwischensequenzen behalten ihre eigenen Balken.',
+        'Désactivé : les cinématiques en jeu restent en plein écran. Les cinématiques vidéo gardent leurs bandes.',
+        'Desactivado: las escenas del juego siguen a pantalla completa. Los vídeos conservan sus propias franjas.',
+        'Disattivato: le scene di gioco restano a schermo intero. I video mantengono le proprie bande.',
+        'Выкл.: игровые ролики идут на весь экран. Видеоролики сохраняют свои полосы.'),
+    'Main': (
+        'Hauptbildschirm',
+        'Principal',
+        'Principal',
+        'Principale',
+        'Основной'),
+    'Screen {n}': (
+        'Bildschirm {n}',
+        'Écran {n}',
+        'Pantalla {n}',
+        'Schermo {n}',
+        'Монитор {n}'),
+    'Screen': (
+        'Bildschirm',
+        'Écran',
+        'Pantalla',
+        'Schermo',
+        'Монитор'),
+    "The screen the game opens on, in Windows' order (Settings > System > Display numbers them).": (
+        'Der Bildschirm, auf dem das Spiel startet, in der Reihenfolge von Windows (Einstellungen > System > Bildschirm nummeriert sie).',
+        "L'écran sur lequel le jeu s'ouvre, dans l'ordre de Windows (Paramètres > Système > Écran les numérote).",
+        'La pantalla en la que se abre el juego, en el orden de Windows (Configuración > Sistema > Pantalla las numera).',
+        "Lo schermo su cui si apre il gioco, nell'ordine di Windows (Impostazioni > Sistema > Schermo li numera).",
+        'Монитор, на котором открывается игра, в порядке Windows (их нумерует «Параметры > Система > Дисплей»).'),
+    'Install again...': (
+        'Neu installieren...',
+        'Réinstaller...',
+        'Volver a instalar...',
+        'Reinstalla...',
+        'Установить заново...'),
+    'Locate install...': (
+        'Installation suchen...',
+        "Localiser l'installation...",
+        'Buscar instalación...',
+        'Trova installazione...',
+        'Найти установку...'),
+    "Install again builds the game again from your disc image: after a problem, or from another language's disc. Locate install uses a game already installed somewhere else, such as after moving it. Your saves and settings stay either way.": (
+        'Neu installieren baut das Spiel erneut aus deinem Disc-Abbild: nach einem Problem oder von der Disc einer anderen Sprache. Installation suchen verwendet ein Spiel, das schon woanders installiert ist, etwa nachdem du es verschoben hast. Deine Spielstände und Einstellungen bleiben in beiden Fällen erhalten.',
+        "Réinstaller reconstruit le jeu à partir de votre image disque : après un problème, ou depuis le disque d'une autre langue. Localiser l'installation utilise un jeu déjà installé ailleurs, par exemple après l'avoir déplacé. Vos sauvegardes et réglages restent dans les deux cas.",
+        'Volver a instalar crea el juego de nuevo a partir de tu imagen de disco: tras un problema o desde el disco de otro idioma. Buscar instalación usa un juego ya instalado en otro sitio, por ejemplo después de moverlo. Tus partidas guardadas y ajustes se conservan en ambos casos.',
+        "Reinstalla ricrea il gioco dalla tua immagine disco: dopo un problema o dal disco di un'altra lingua. Trova installazione usa un gioco già installato altrove, ad esempio dopo averlo spostato. I salvataggi e le impostazioni restano in entrambi i casi.",
+        'Установить заново собирает игру ещё раз из образа диска: после проблемы или с диска на другом языке. Найти установку использует игру, уже установленную в другом месте, например после её переноса. Сохранения и настройки остаются в обоих случаях.'),
     'Reinstall from a disc image...': (
         'Von einem Disc-Abbild neu installieren...',
         'Réinstaller depuis une image disque...',
@@ -966,12 +1104,12 @@ TEXT = {
         'Mantiene nítidos suelos, carreteras y paredes vistos en ángulo. El HUD y el texto conservan el filtrado del juego.',
         "Mantiene nitidi pavimenti, strade e muri visti di sbieco. L'HUD e il testo mantengono il filtro del gioco.",
         'Полы, дороги и стены остаются чёткими под углом. Интерфейс и текст сохраняют фильтрацию игры.'),
-    "The renderer isn't installed next to the game (rexgpu-native is missing). Repair the install from the Game files tab.": (
-        'Der Renderer ist nicht beim Spiel installiert (rexgpu-native fehlt). Repariere die Installation im Tab „Spieldateien“.',
-        "Le moteur de rendu n'est pas installé à côté du jeu (rexgpu-native est absent). Réparez l'installation depuis l'onglet Fichiers du jeu.",
-        'El renderizador no está instalado junto al juego (falta rexgpu-native). Repara la instalación desde la pestaña Archivos del juego.',
-        "Il renderer non è installato accanto al gioco (manca rexgpu-native). Ripara l'installazione dalla scheda File di gioco.",
-        'Рендерер не установлен рядом с игрой (нет rexgpu-native). Восстановите установку на вкладке «Файлы игры».'),
+    "The renderer isn't installed next to the game (rexgpu-native is missing). Repair the install from the Game setup tab.": (
+        'Der Renderer ist nicht beim Spiel installiert (rexgpu-native fehlt). Repariere die Installation im Tab „Spieleinrichtung“.',
+        "Le moteur de rendu n'est pas installé à côté du jeu (rexgpu-native est absent). Réparez l'installation depuis l'onglet Configuration du jeu.",
+        'El renderizador no está instalado junto al juego (falta rexgpu-native). Repara la instalación desde la pestaña Configuración del juego.',
+        "Il renderer non è installato accanto al gioco (manca rexgpu-native). Ripara l'installazione dalla scheda Configurazione del gioco.",
+        'Рендерер не установлен рядом с игрой (нет rexgpu-native). Восстановите установку на вкладке «Настройка игры».'),
     "The renderer keeps the shaders it builds, so they aren't built again. If the picture shows glitches after an update, clearing makes the game build them again as it meets them (some stutter at first).": (
         'Der Renderer speichert die Shader, die er erstellt, damit sie nicht erneut erstellt werden. Zeigt das Bild nach einem Update Fehler, lässt Leeren das Spiel sie neu erstellen, sobald es auf sie trifft (anfangs etwas Ruckeln).',
         "Le moteur de rendu conserve les shaders qu'il crée, pour ne pas les recréer. Si l'image présente des défauts après une mise à jour, vider le cache fait que le jeu les recrée au fur et à mesure (quelques saccades au début).",
@@ -1140,6 +1278,12 @@ TEXT = {
         'La asistencia de puntería del juego, pensada para mando; desactivada por defecto con teclado y ratón.',
         'La mira assistita del gioco, pensata per il controller; disattivata per impostazione predefinita con tastiera e mouse.',
         'Помощь в прицеливании из игры, сделанная для геймпада; по умолчанию выключена с клавиатурой и мышью.'),
+    "The game's aim help, made for a controller: the reticle sticking to targets, the lock-on aim pulling towards them and the aiming camera turning to them. Off by default with keyboard and mouse.": (
+        'Die Zielhilfe des Spiels, gemacht für den Controller: das Fadenkreuz, das an Zielen haftet, das Anvisieren, das zu ihnen zieht, und die Zielkamera, die sich zu ihnen dreht. Mit Tastatur und Maus standardmäßig aus.',
+        "L'aide à la visée du jeu, conçue pour la manette : le réticule qui colle aux cibles, la visée verrouillée qui tire vers elles et la caméra de visée qui se tourne vers elles. Désactivée par défaut au clavier et à la souris.",
+        'La ayuda de puntería del juego, pensada para mando: la retícula que se pega a los objetivos, la fijación que tira hacia ellos y la cámara de apuntado que gira hacia ellos. Desactivada por defecto con teclado y ratón.',
+        "L'aiuto alla mira del gioco, pensato per il controller: il mirino che si attacca ai bersagli, l'aggancio che tira verso di loro e la telecamera di mira che si gira verso di loro. Disattivato per impostazione predefinita con tastiera e mouse.",
+        'Помощь в прицеливании из игры, сделанная для геймпада: прицел, который прилипает к целям, захват цели, который тянет к ним, и камера прицеливания, которая поворачивается к ним. По умолчанию выключена с клавиатурой и мышью.'),
     'Mouse camera smoothing (%)': (
         'Kameraglättung der Maus (%)',
         'Lissage de la caméra à la souris (%)',
@@ -2787,12 +2931,12 @@ TEXT = {
         '{version} disponible (tienes la {current})',
         '{version} disponibile (hai la {current})',
         'Доступна версия {version} (у вас {current})'),
-    'Version {version} is out: "Download and update" on the Game files tab.': (
-        'Version {version} ist da: „Herunterladen und aktualisieren“ im Tab Spieldateien.',
-        "La version {version} est sortie : « Télécharger et mettre à jour » dans l'onglet Fichiers du jeu.",
-        'Ya está la versión {version}: «Descargar y actualizar» en la pestaña Archivos del juego.',
-        'È uscita la versione {version}: «Scarica e aggiorna» nella scheda File di gioco.',
-        'Вышла версия {version}: «Скачать и обновить» на вкладке «Файлы игры».'),
+    'Version {version} is out: "Download and update" on the Game setup tab.': (
+        'Version {version} ist da: „Herunterladen und aktualisieren“ im Tab Spieleinrichtung.',
+        "La version {version} est sortie : « Télécharger et mettre à jour » dans l'onglet Configuration du jeu.",
+        'Ya está la versión {version}: «Descargar y actualizar» en la pestaña Configuración del juego.',
+        'È uscita la versione {version}: «Scarica e aggiorna» nella scheda Configurazione del gioco.',
+        'Вышла версия {version}: «Скачать и обновить» на вкладке «Настройка игры».'),
     'Display mode': (
         'Anzeigemodus',
         "Mode d'affichage",

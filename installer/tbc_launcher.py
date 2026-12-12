@@ -35,7 +35,8 @@ import xex_achievements
 from launcher_text import tr, tr_label
 from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_EXE_NAME, LAUNCHER_HOME,
                            InstallView, data_home, desktop_dir, game_languages, install_info_path, make_root,
-                           open_path, resource_dir, shortcut_path, shortcut_target, start_game, write_shortcut)
+                           open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
+                           write_shortcut)
 
 VERSION = "0.3.19"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
@@ -45,6 +46,7 @@ RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/relea
 CONTROLS_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/blob/main/docs/keyboard-and-mouse.md"
 SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
 PANEL = "#131a25"
+ODD_ROW = "#0f151e"  # every other row of a list (Saves), a shade darker than the page
 # The settings' controls (button groups, drop-downs, buttons), in this launcher's colours.
 # Amber accent with dark text on it, and the key art's electric blue for keyboard focus (tbc_installer.py: the palette).
 ACCENT_HOVER = "#ffb52e"
@@ -96,13 +98,8 @@ def launcher_language(s, info):
     pick = s.get("launcher_language")
     return pick if pick in choices else choices[0]
 
-# The on/off settings shown as slide switches (user, 6 Dec); the other on/off settings keep an Enabled | Disabled group.
-SWITCHES = {"detailed_logs", "crash_checks", "vsync", "achievement_popups", "motion_blur", "depth_of_field", "dialogue_boost",
-            "background_mute", "mouse_invert",
-            "lens_flares", "distortion", "wide_pitch", "no_auto_recenter", "linear_stick", "trigger_attacks"}
-
 # The settings screen's tabs, top to bottom.
-TABS = ("Game files", "Display", "Graphics", "Audio", "Camera", "Controls", "Saves", "Achievements", "Credits")
+TABS = ("Game setup", "Display", "Graphics", "Audio", "Camera", "Controls", "Saves", "Achievements", "Credits")
 
 # The renderer (--gpu_plugin native): Skullburglar's Vulkan renderer (native-plugin/, from
 # github.com/nlwstein/skullburglar, BSD 3-Clause). It translates the game's GPU commands into
@@ -239,6 +236,11 @@ AA = ["Off", "FXAA", "SMAA"]
 # filtered), so floors, roads and walls stay sharp at an angle. The HUD, fonts and lookup
 # textures keep the game's own filtering. "Game's own" leaves every texture as the game set it.
 TEXTURE_FILTERING = ["Game's own", "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"]
+# Shadow resolution (user, 12 Dec, for the 007 launcher's shadow setting): the most detail a character's or object's
+# shadow gets. The engine's cap (Engine.Engine MaxShadowResolution 432, SystemSettings 512) and its texels per screen
+# pixel (ShadowTexelsPerPixel 2) times the factor, so shadows at a distance gain detail as well as close ones.
+SHADOW_RESOLUTION = ["Original", "2x", "4x"]
+SHADOW_SCALE = {"Original": 1, "2x": 2, "4x": 4}
 ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERING[3]: 16}
 # Frame rate. tbc.exe's --frame_rate (src/fps_unlock.cpp) sets both the game's present
 # interval and a host frame limiter. The limiter does the pacing because the launcher turns
@@ -453,6 +455,7 @@ DEFAULTS = {
     "display_mode": "Windowed",  # a Fullscreen switch, off, until 7 Dec
     # The graphics card, by name (vulkan_gpus()), or Auto: the SDK's pick, a dedicated card first (as the 007 launcher).
     "gpu": "Auto",
+    "monitor": "0",  # the SDK's monitor, as text (a choice's value): "0" the main screen, "2" the second...
     "speakers": "Auto",
     "dialogue_boost": False,
     "background_mute": True,
@@ -469,6 +472,9 @@ DEFAULTS = {
     "language": "English",
     "brightness": 100,
     "texture_filtering": "Anisotropic 16x",
+    "shadow_resolution": "Original",
+    # The black bars at the top and bottom of in-game cutscenes (BnHud's HorizontalLetterbox), as the 007 launcher.
+    "cutscene_letterbox": True,
     # The native renderer records its Vulkan commands on a second thread (renderer patch 0022).
     "render_threads": "Auto",
     "audio_buffer": "Normal",
@@ -532,6 +538,10 @@ def load_settings():
     s["kbm"] = s["input_device"] == INPUT_DEVICES[1]
     s.pop("mouse_attacks", None)  # was an option; now always on with keyboard and mouse
     s["mouse_sensitivity"] = min(400, max(10, int(s.get("mouse_sensitivity", 100))))  # slider was 10-1000
+    try:
+        s["monitor"] = str(min(16, max(0, int(s.get("monitor", 0)))))  # a choice: compared as text
+    except (TypeError, ValueError):
+        s["monitor"] = DEFAULTS["monitor"]
     s.pop("aspect", None)  # the old separate "picture shape" setting: now set by the resolution
     if s.get("resolution") not in RESOLUTIONS + ULTRAWIDE:
         s["resolution"] = DEFAULTS["resolution"]
@@ -732,6 +742,27 @@ def _edit_camera_for_mouse(body, smoothing=0.25):
     return "\r\n".join(lines)
 
 
+# Aim assist off with keyboard and mouse: the aiming cameras (over the shoulder, crouching with a gun, shooting from
+# cover) have an OrbitRotateToTarget behaviour that turns the camera towards the target by itself (TargetingSpeed
+# 7-8, StickToTargetAfterRecenterDelay 0.17 s): with a mouse it drags the view. TargetingSpeed 0 stops the turn; the
+# framing cameras outside aiming keep theirs.
+AIM_ROTATE_TO_TARGET = ("ExteriorOverTheShoulderOrbitRotateToTargetCameraBehavior",
+                        "ExteriorCrouchingWithGunOrbitRotateToTargetCameraBehavior",
+                        "ExteriorWallworkShootingOrbitRotateToTargetCameraBehavior")
+
+
+def _edit_camera_no_target_pull(body):
+    lines = body.split("\r\n")
+    on = False
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            on = line[1:].split(" ", 1)[0] in AIM_ROTATE_TO_TARGET
+            continue
+        if on and line.split("=", 1)[0] == "TargetingSpeed":
+            lines[i] = "TargetingSpeed=0"
+    return "\r\n".join(lines)
+
+
 # Controller camera (the game's own copy of the config; the keyboard-and-mouse copy gets the mouse
 # rates above instead). The look scales (_edit_look_scales) only shape the stick's travel: at full
 # stick the camera turns at the orbit behaviour's YawSpeed / PitchSpeed (35 to 120 degrees a
@@ -896,6 +927,13 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "LensFlares", "False"))
     if not s["distortion"]:
         edits.append(("Xe-BourneEngine.ini", "SystemSettings", "Distortion", "False"))
+    shadow = SHADOW_SCALE.get(s.get("shadow_resolution"), 1)
+    if shadow != 1:
+        edits.append(("Xe-BourneEngine.ini", "Engine.Engine", "MaxShadowResolution", str(432 * shadow)))
+        edits.append(("Xe-BourneEngine.ini", "SystemSettings", "MaxShadowResolution", str(512 * shadow)))
+        edits.append(("Xe-BourneEngine.ini", "SystemSettings", "ShadowTexelsPerPixel", f"{2 * shadow:.6f}"))
+    if not s.get("cutscene_letterbox", True):
+        edits.append(("Xe-BourneGame.ini", "BourneNative.BnHud", "HorizontalLetterbox", "0"))
     if int(s["deadzone"]) != 25:
         edits.append(("Xe-BourneInput.ini", "HM_Engine.HmPlayerInput", "DeadZone", f"{int(s['deadzone']) / 100:.2f}"))
     fov = int(s["fov"])
@@ -922,6 +960,14 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         # mouse: made for a stick, it drags the camera against the mouse. One value for the whole
         # session, so a controller used alongside goes without it too.
         edits.append(("Xe-BourneGame.ini", "Hm_Engine.HmTargetCirclePositionAdjuster", "MaxStrafeSticky", "0"))
+        # And the two other pulls towards a target, which the strafe stickiness alone left on (a player on 12 Dec:
+        # "aim assist still functions" with it off): the lock-on aim's pan towards the target it picks
+        # (TargetAssistPanDistanceScalar, 1 in the game), and the aiming cameras turning towards the target on their
+        # own (_edit_camera_no_target_pull).
+        edits.append(("Xe-BourneGame.ini", "BourneGame.BnPlayerTargetingLockOn", "TargetAssistPanDistanceScalar", "0"))
+        no_target_pull = True
+    else:
+        no_target_pull = False
 
     if turn != 100:
         # The camera's top yaw rate (100 in the original): a cap on how fast it can turn,
@@ -929,7 +975,7 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         edits.append(("Xe-BourneInput.ini", "BourneNative.BnPlayerInput", "MaxYawRate", f"{100 * turn / 100:g}"))
 
     if (not edits and fov == 100 and not look_edit and not fight_mouse and not mouse_camera and not camera_free
-            and not stick_camera):
+            and not stick_camera and not no_target_pull):
         return None, 0
 
     files = cfg.decode(conf_bak.read_bytes())
@@ -969,6 +1015,14 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
                 continue
             name, body = files[i]
             files[i] = (name, _edit_camera_freedom(body, wide_pitch, no_recenter))
+    if no_target_pull:
+        for short in ("Xe-BourneCamera.ini", "BourneCamera.ini"):
+            try:
+                i = cfg.find_file(files, short)
+            except SystemExit:
+                continue
+            name, body = files[i]
+            files[i] = (name, _edit_camera_no_target_pull(body))
     if stick_camera:
         for short in ("Xe-BourneCamera.ini", "BourneCamera.ini"):
             try:
@@ -978,7 +1032,7 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
             name, body = files[i]
             files[i] = (name, _edit_camera_for_stick(body, turn / 100, stick_smoothing / 100, linear_stick))
     return files, (len(edits) + (fov != 100) + look_edit + fight_mouse + mouse_camera + camera_free
-                   + stick_camera)
+                   + stick_camera + no_target_pull)
 
 
 def apply_intro_skip(game: Path, skip: bool) -> None:
@@ -1081,22 +1135,73 @@ def shader_cache_dirs(info):
     return [root / "native", root / "shaders"]
 
 
-def backup_saves(info) -> Path:
+# Folders in the user data that aren't saves: a backup leaves them out and a restore leaves them alone.
+NOT_SAVES = ("cache", "backups")
+
+
+def backup_saves(info, suffix="") -> Path:
     """Zips the game's user data (saves, achievements, settings), leaving out the shader caches and older
-    backups, to <user data>\\backups\\saves-<date>-<time>.zip."""
+    backups, to <user data>\\backups\\saves-<date>-<time><suffix>.zip."""
     root = user_data_dir(info)
     if not root.is_dir():
         raise OSError(f"{root} doesn't exist yet: start the game once first")
-    out = root / "backups" / time.strftime("saves-%Y%m%d-%H%M%S.zip")
+    out = root / "backups" / time.strftime(f"saves-%Y%m%d-%H%M%S{suffix}.zip")
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for path in root.rglob("*"):
             rel = path.relative_to(root)
-            if rel.parts and rel.parts[0] in ("cache", "backups"):
+            if rel.parts and rel.parts[0] in NOT_SAVES:
                 continue
             if path.is_file():
                 z.write(path, rel)
     return out
+
+
+def saves_backup_entries(path: Path):
+    """A backup's files, checked before anything is replaced: relative paths only, none under cache/ or backups/.
+    Raises ValueError for a zip that isn't a saves backup."""
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+    if not names:
+        raise ValueError("empty")
+    for n in names:
+        parts = Path(n.replace("\\", "/")).parts
+        if n.startswith(("/", "\\")) or ":" in n or ".." in parts or (parts and parts[0] in NOT_SAVES):
+            raise ValueError(n)
+    return names
+
+
+def restore_saves(info, backup: Path) -> Path:
+    """Puts a backup made by backup_saves back (as the 007 launcher): the current saves are backed up first
+    (..._before-restore.zip, the returned path), then everything in the user data but cache/ and backups/ is replaced
+    by the backup's files."""
+    root = user_data_dir(info)
+    saves_backup_entries(backup)
+    before = backup_saves(info, "_before-restore") if root.is_dir() else None
+    for child in list(root.iterdir()) if root.is_dir() else []:
+        if child.name in NOT_SAVES:
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    with zipfile.ZipFile(backup) as z:
+        z.extractall(root)
+    return before
+
+
+def game_running() -> bool:
+    """tbc.exe is running (a restore under a running game would be overwritten by it)."""
+    name = EXE_NAME.lower()
+    try:
+        if IS_WINDOWS:
+            out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace",
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=10).stdout.lower()
+            return f'"{name}"' in out
+        out = subprocess.run(["ps", "-eo", "comm="], capture_output=True, text=True, timeout=10).stdout.split()
+        return name in [o.lower() for o in out]
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def save_display_name(header: Path):
@@ -1260,6 +1365,15 @@ def game_args(s, screen=None):
 _GPUS = None
 
 
+def monitor_count():
+    """How many screens Windows has (SM_CMONITORS); 1 elsewhere or if it can't tell (as the Wanted launcher)."""
+    try:
+        import ctypes
+        return max(1, int(ctypes.windll.user32.GetSystemMetrics(80)))
+    except (AttributeError, OSError, ValueError):
+        return 1
+
+
 def vulkan_gpus():
     """The graphics cards' names in Vulkan's order: the SDK's vulkan_device index is a position in this list. Asked
     of the Vulkan loader (vulkan-1.dll / libvulkan.so.1) through ctypes, once; [] if there's no Vulkan. (From the 007 and Wanted: Weapons
@@ -1324,6 +1438,7 @@ def game_cvars(s, screen=None) -> dict:
     # resolution; Fullscreen its exclusive mode, which switches the screen to the output resolution.
     full = s.get("display_mode") != "Windowed"
     c["vulkan_device"] = gpu_index(s.get("gpu"))  # the graphics card (user, 7 Dec, as the 007 launcher)
+    c["monitor"] = int(s.get("monitor", 0))  # the screen the game opens on (user, 12 Dec, as the Wanted launcher)
     c["fullscreen"] = full
     c["fullscreen_exclusive"] = s.get("display_mode") == "Fullscreen"
     # --resolution (a preset) also sizes the window, so a 4K preset fills the screen even when windowed: used
@@ -1464,6 +1579,7 @@ _INPUT_CVARS = ("input_backend", "mnk_mode", "mnk_mouse", "mnk_sensitivity", "mn
                 "mouse_look_sensitivity", "mouse_look_aim_sensitivity", "mouse_look_full_rate", "mouse_look_direct",
                 "mouse_look", "mouse_look_invert_y", "keyboard_mouse_attacks", "pad_trigger_attacks")
 LAUNCHER_CVARS = {
+    "monitor": ("monitor",),
     "display_mode": _DISPLAY_CVARS,
     "gpu": ("vulkan_device",),
     "speakers": ("speakers",),
@@ -2007,7 +2123,8 @@ def option_selector(parent, bg, labels, current, choose, var, per_row=None, widt
     Click an arrow, click the option for the next one, or Left/Right when it has focus (Space
     moves to the next). current() gives the shown option's index, choose(i) picks one; redrawn whenever var changes.
     The returned frame's set_labels(labels) replaces the options (lists that change with other settings). A single
-    option shows without arrows. (per_row, width, uniform: the button group's, no longer used.)"""
+    option shows without arrows. width: the option's width in characters (where nothing else sizes the bar, such as the
+    bottom bar), so it doesn't change size between options. (per_row, uniform: the button group's, no longer used.)"""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
                       highlightcolor=FOCUS, takefocus=1)
     bar = tk.Frame(holder, bg=FIELD_BG)
@@ -2016,6 +2133,8 @@ def option_selector(parent, bg, labels, current, choose, var, per_row=None, widt
     arrows = [tk.Label(bar, text=t, font=("Segoe UI", 11, "bold"), width=2, bg=FIELD_BG, fg=DIM, cursor="hand2")
               for t in ("\u2039", "\u203a")]
     value = tk.Label(bar, text="", font=("Segoe UI", 9, "bold"), bg=FIELD_BG, fg=FG, pady=3, cursor="hand2")
+    if width:
+        value.config(width=width)
     arrows[0].grid(row=0, column=0, sticky="ns")
     value.grid(row=0, column=1, sticky="nsew")
     arrows[1].grid(row=0, column=2, sticky="ns")
@@ -2182,12 +2301,12 @@ class SettingsView(tk.Frame):
             languages.update_idletasks()
             head.text_right(28 + languages.winfo_reqwidth() + 10, 20 + languages.winfo_reqheight() // 2,
                             text=tr("Launcher language"), anchor="e", font=("Segoe UI", 9), fill=DIM)
-        # At the right, as the 007 launcher's (user, 7 Dec): the update notice (opens the Game files tab, which has the
+        # At the right, as the 007 launcher's (user, 7 Dec): the update notice (opens the Game setup tab, which has the
         # details), Play under it, the launcher's version, then where the campaign carries on and when.
         self.head = head
         top = 26
         self.update_item = head.text_right(28, top, text="", font=("Segoe UI", 8, "bold"), fill=ACCENT_HOVER)
-        head.tag_bind(self.update_item, "<Button-1>", lambda _e: self.show_tab("Game files"))
+        head.tag_bind(self.update_item, "<Button-1>", lambda _e: self.show_tab("Game setup"))
         head.tag_bind(self.update_item, "<Enter>", lambda _e: head.configure(cursor="hand2"))
         head.tag_bind(self.update_item, "<Leave>", lambda _e: head.configure(cursor=""))
         # Sized to the text (padx), not a fixed width: the translations are longer ("ИГРАТЬ").
@@ -2242,31 +2361,36 @@ class SettingsView(tk.Frame):
             font = tkfont.Font(self, font=("Segoe UI", size, "bold"))
             if sum(font.measure(tr(n)) + 2 * padx + 2 for n in TABS) <= room:
                 break
-        for name in TABS:
+        # The tabs share the page's full width (user, 12 Dec): each column gets an equal part of the room left over
+        # after the names, so the last tab ends where the page does.
+        for i, name in enumerate(TABS):
             b = RoundedTab(tab_row, tr(name), lambda n=name: self.show_tab(n), font=("Segoe UI", size, "bold"),
                            padx=padx)
-            b.pack(side="left", anchor="s", padx=(0, 2))
+            tab_row.columnconfigure(i, weight=1)
+            b.grid(row=0, column=i, sticky="sew", padx=(0, 0 if i == len(TABS) - 1 else 2))
             self.tab_buttons[name] = b
 
-        # Game files: the install and help on the left, the game's own files and updates on the right.
-        box = self._page("Game files")
+        # Game setup: the install and help on the left, the game's own files and updates on the right.
+        box = self._page("Game setup")
+        # Installation and Help laid out as the 007 launcher's (user, 12 Dec): the folder beside its name, the two
+        # buttons side by side under it, a note under the buttons.
         self._subheading(box, 0, "Installation")
-        path = tk.Label(box, text=str(info["game"]), font=("Segoe UI", 8), fg=DIM, bg=PANEL)
-        wrapping(path).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 6))
-        setting_name(box, 2, "Install location")
-        self._button_stack(box, 2, [(tr("Reinstall from a disc image..."), on_reinstall),
-                                    (tr("Use a different install..."), on_locate)], side_by_side=False)
-        self._subheading(box, 3, "Help")
-        setting_name(box, 4, "Logs")
-        self._button_stack(box, 4, [(tr("Open logs"), self.open_logs),
-                                    (tr("Save crash report"), self.crash_report)], side_by_side=False)
-        note(box, 5, "If the game crashes or misbehaves: the logs show what happened, and a crash report gathers them "
+        setting_name(box, 1, "Install location")
+        tk.Label(box, text=str(info["game"]), font=("Segoe UI", 9), fg=DIM, bg=PANEL, wraplength=230, justify="left",
+                 anchor="w").grid(row=1, column=1, sticky="ew", pady=4)
+        self._button_stack(box, 2, [(tr("Install again..."), on_reinstall), (tr("Locate install..."), on_locate)])
+        note(box, 3, "Install again builds the game again from your disc image: after a problem, or from another "
+                     "language's disc. Locate install uses a game already installed somewhere else, such as after "
+                     "moving it. Your saves and settings stay either way.")
+        self._subheading(box, 4, "Help")
+        self._button_stack(box, 5, [(tr("Open logs"), self.open_logs), (tr("Save crash report"), self.crash_report)])
+        note(box, 6, "If the game crashes or misbehaves: the logs show what happened, and a crash report gathers them "
                      "into one file to send with a bug report.")
-        self._toggle(box, 6, "detailed_logs", "Detailed logs")
-        note(box, 7, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
+        self._toggle(box, 7, "detailed_logs", "Detailed logs")
+        note(box, 8, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
                      "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
-        self._toggle(box, 8, "crash_checks", "Graphics crash checks")
-        note(box, 9, "If the game closes with a graphics driver reset, turn this on and play to that spot again: the "
+        self._toggle(box, 9, "crash_checks", "Graphics crash checks")
+        note(box, 10, "If the game closes with a graphics driver reset, turn this on and play to that spot again: the "
                      "crash report then shows what the graphics card was drawing when it stopped (NVIDIA cards). The "
                      "game runs a little slower while it's on.")
         right = box.right
@@ -2281,13 +2405,15 @@ class SettingsView(tk.Frame):
         note(right, 4, "A setting changed in tbc.toml or in the game's debug menu is kept until you change it here; "
                        "the setting shows a note while it is. This puts all of the launcher's settings back into it "
                        "at the next Play.")
-        self._subheading(right, 5, "Updates")
-        setting_name(right, 6, tr("Launcher {version}", version=VERSION))
-        self._button_stack(right, 6, [(tr("Check for updates"), lambda: self.check_updates(manual=True))])
+        # Achievement pop-ups moved here from Display > Overlays (user, 12 Dec).
+        self._toggle(right, 5, "achievement_popups", "Achievement pop-ups")
+        self._subheading(right, 6, "Updates")
+        setting_name(right, 7, tr("Launcher {version}", version=VERSION))
+        self._button_stack(right, 7, [(tr("Check for updates"), lambda: self.check_updates(manual=True))])
         # An update's details (as the 007 launcher's, user 7 Dec): the new version, Download and update, What's new;
         # the header's notice opens this tab.
         self.update_row = tk.Frame(right, bg=PANEL)
-        self.update_row.grid(row=7, column=1, sticky="ew", pady=(2, 0))
+        self.update_row.grid(row=8, column=1, sticky="ew", pady=(2, 0))
 
         box = self._page("Display")
         right = box.right
@@ -2297,24 +2423,38 @@ class SettingsView(tk.Frame):
         note(box, 2, "Fullscreen switches your screen to the output resolution: the screen may go black for a moment "
                      "at the start and on Alt+Tab. Borderless covers the screen and keeps your desktop's resolution: "
                      "quick to Alt+Tab out of. Windowed plays in a window the size of the output resolution.")
-        self._choice(box, 3, "screen_ratio", "Screen ratio", RATIOS)
-        note(box, 4, "Your screen's shape. 21:9 (ultrawide) is experimental.")
-        self._choice(box, 5, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
+        # The screen the game opens on (user, 12 Dec, as the Wanted launcher; the SDK's monitor): shown with two or
+        # more screens, or a screen picked before.
+        row = 3
+        screens = monitor_count()
+        saved_screen = int(self.s.get("monitor", "0"))
+        if screens > 1 or saved_screen > 1:
+            values = ["0"] + [str(n) for n in range(2, max(screens, saved_screen) + 1)]
+            self._choice(box, row, "monitor", "Screen", values,
+                         texts=lambda v: "Main" if v == "0" else tr("Screen {n}", n=v))
+            note(box, row + 1, "The screen the game opens on, in Windows' order (Settings > System > Display "
+                               "numbers them).")
+            row += 2
+        else:
+            self.vars["monitor"] = tk.StringVar(value=self.s.get("monitor", "0"))
+        self._choice(box, row, "screen_ratio", "Screen ratio", RATIOS)
+        note(box, row + 1, "Your screen's shape. 21:9 (ultrawide) is experimental.")
+        self._choice(box, row + 2, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
                      per_row=4, texts=resolution_label)
-        note(box, 6, "The size of the picture on your screen.")
-        self._subheading(box, 7, "Picture")
-        self._choice(box, 8, "render_scale", "Render resolution (sharper, slower)", render_scales(self.s["resolution"]),
-                     per_row=4, texts=render_label)
-        note(box, 9, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper and "
-                     "slower.")
+        note(box, row + 3, "The size of the picture on your screen.")
+        self._subheading(box, row + 4, "Picture")
+        self._choice(box, row + 5, "render_scale", "Render resolution (sharper, slower)",
+                     render_scales(self.s["resolution"]), per_row=4, texts=render_label)
+        note(box, row + 6, "The game draws at 720p; this is the resolution the renderer draws it at. Higher is sharper "
+                           "and slower.")
         self.vars["resolution"].trace_add("write", lambda *_: self._display_changed())
         self.vars["screen_ratio"].trace_add("write", lambda *_: self._display_changed())
-        self._choice(box, 10, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
-        note(box, 11, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
-                      "sharpens.")
-        self._choice(box, 12, "aa", "Anti-aliasing", AA)
-        note(box, 13, "Smooths jagged edges. SMAA keeps textures and text sharper and handles thin lines better; FXAA "
-                      "is softer. Matters most at 720p and 1080p render resolution.")
+        self._choice(box, row + 7, "upscale", "Upscaling filter", UPSCALE if IS_WINDOWS else UPSCALE[:1])
+        note(box, row + 8, "How the picture is scaled to your screen. FSR gives sharper 3D but softer text; CAS only "
+                           "sharpens.")
+        self._choice(box, row + 9, "aa", "Anti-aliasing", AA)
+        note(box, row + 10, "Smooths jagged edges. SMAA keeps textures and text sharper and handles thin lines better; "
+                            "FXAA is softer. Matters most at 720p and 1080p render resolution.")
         self._display_changed()  # Linux: no upscaling choice
         self._subheading(right, 0, "Frame rate")
         self._choice(right, 1, "fps", "Frame rate", FPS)
@@ -2328,7 +2468,8 @@ class SettingsView(tk.Frame):
         note(right, 4, "Off may tear, but can be faster.")
         self._subheading(right, 5, "Overlays")
         self._choice(right, 6, "fps_counter", "FPS counter", FPS_COUNTER)
-        self._toggle(right, 7, "achievement_popups", "Achievement pop-ups")
+        self._toggle(right, 7, "cutscene_letterbox", "Black bars in in-game cutscenes")
+        note(right, 8, "Off: in-game cutscenes stay full screen. Video cutscenes keep their own bars.")
 
         box = self._page("Graphics")
         right = box.right
@@ -2344,9 +2485,11 @@ class SettingsView(tk.Frame):
         self._choice(right, 3, "texture_filtering", "Texture filtering", TEXTURE_FILTERING)
         note(right, 4, "Keeps floors, roads and walls sharp at an angle. The HUD and text keep the game's own "
                        "filtering.")
-        self._subheading(right, 5, "Performance")
-        self._choice(right, 6, "render_threads", "Render threads", RENDER_THREADS)
-        note(right, 7, tr("2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on "
+        self._choice(right, 5, "shadow_resolution", "Shadow resolution", SHADOW_RESOLUTION)
+        note(right, 6, "Sharper shadows of characters and objects, near and far. Costs some frame rate; 4x the most.")
+        self._subheading(right, 7, "Performance")
+        self._choice(right, 8, "render_threads", "Render threads", RENDER_THREADS)
+        note(right, 9, tr("2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on "
                           "a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on "
                           "a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go "
                           "missing.", n=auto_render_threads()))
@@ -2357,9 +2500,9 @@ class SettingsView(tk.Frame):
             values = ["Auto"] + [g for g in gpus if g]
             if self.s.get("gpu") not in values:
                 values.append(self.s["gpu"])  # a card that isn't there now: kept, and Auto is used
-            self._choice(right, 8, "gpu", "Graphics card", values,
+            self._choice(right, 10, "gpu", "Graphics card", values,
                          texts=lambda g: g if g == "Auto" or len(g) <= 30 else g[:29] + "\u2026")
-            note(right, 9, "Auto uses a dedicated graphics card before a built-in one. Pick one if the game starts on "
+            note(right, 11, "Auto uses a dedicated graphics card before a built-in one. Pick one if the game starts on "
                            "the wrong card (laptops with two).")
         else:
             self.vars["gpu"] = tk.StringVar(value="Auto")
@@ -2440,7 +2583,8 @@ class SettingsView(tk.Frame):
         note(kbm, 5, "The mouse's movement goes straight into the camera's angles. Disabled: it's turned into a "
                      "right-stick push.")
         self._toggle(kbm, 6, "kbm_aim_assist", "Aim assist")
-        note(kbm, 7, "The game's sticky aim, made for a controller; off by default with keyboard and mouse.")
+        note(kbm, 7, "The game's aim help, made for a controller: the reticle sticking to targets, the lock-on aim "
+                     "pulling towards them and the aiming camera turning to them. Off by default with keyboard and mouse.")
         self._subheading(kbm_right, 0, "Sensitivity")
         self._slider(kbm_right, 1, "mouse_sensitivity", "Mouse sensitivity (%)", 10, 400, 5)
         self._slider(kbm_right, 2, "aim_sensitivity", "Aiming sensitivity (% of mouse)", 20, 200, 5)
@@ -2459,27 +2603,42 @@ class SettingsView(tk.Frame):
         for column in self.compact_boxes:
             bind_name_hints(column)
 
+        # Saves laid out as the 007 launcher's (user, 12 Dec): a heading, the folder line with the buttons beside it,
+        # and the list in the page's colours with every other row a shade darker.
         box = self._page("Saves", scroll=False)
-        line = tk.Frame(box, bg=PANEL)
-        line.grid(row=0, column=0, columnspan=2, sticky="w")
-        self._link(line, tr("Open saves folder"), self.open_saves).pack(side="left")
-        self._link(line, tr("Back up saves"), self.backup_saves).pack(side="left", padx=8)
-        self._link(line, tr("Refresh"), self.refresh_saves).pack(side="left")
-        self.saves_label = tk.Label(box, text="", font=("Segoe UI", 9), fg=DIM, bg=PANEL, anchor="w", justify="left",
-                                    wraplength=600)
-        self.saves_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 6))
+        box.columnconfigure(0, weight=1)
+        tk.Label(box, text=tr("Saves"), font=("Segoe UI Semibold", 14), fg=ACCENT, bg=PANEL).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        self.saves_label = wrapping(tk.Label(box, text="", font=("Segoe UI", 9), fg=DIM, bg=PANEL))
+        self.saves_label.grid(row=1, column=0, sticky="ew", padx=(0, 16))
+        row = tk.Frame(box, bg=PANEL)
+        row.grid(row=1, column=1, sticky="e")
+        for i, (text, cmd) in enumerate(((tr("Open saves folder"), self.open_saves),
+                                         (tr("Back up saves"), self.backup_saves),
+                                         (tr("Restore saves..."), self.restore_saves),
+                                         (tr("Refresh"), self.refresh_saves))):
+            button = self._button(row, PANEL, text, cmd)
+            button.winfo_children()[0].config(width=0, padx=12, pady=3)
+            button.pack(side="left", padx=(0 if i == 0 else 8, 0))
         style = ttk.Style(self)
-        style.configure("Saves.Treeview", background=BG, fieldbackground=BG, foreground=FG, rowheight=24,
-                        borderwidth=0)
-        style.configure("Saves.Treeview.Heading", font=("Segoe UI", 9, "bold"))
+        style.configure("Saves.Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG, rowheight=30,
+                        borderwidth=0, relief="flat", font=("Segoe UI", 9))
+        style.layout("Saves.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border
+        style.configure("Saves.Treeview.Heading", font=("Segoe UI", 8, "bold"), background=PANEL,
+                        foreground=ACCENT_HOVER, relief="flat", borderwidth=0, padding=(6, 6))
+        style.map("Saves.Treeview.Heading", background=[("active", PANEL)], relief=[("active", "flat")])
+        style.map("Saves.Treeview", background=[("selected", FIELD_HOVER)], foreground=[("selected", FG)])
         tree_box = tk.Frame(self.pages["Saves"], bg=PANEL)
-        tree_box.pack(fill="both", expand=True, pady=(4, 0))
+        tree_box.pack(fill="both", expand=True, pady=(12, 0))
         self.saves_tree = ttk.Treeview(tree_box, style="Saves.Treeview", show="headings",
-                                       columns=("name", "modified", "size", "folder"))
-        for col, text, width in (("name", "Save", 220), ("modified", "Last saved", 150), ("size", "Size", 70),
-                                 ("folder", "Folder", 160)):
-            self.saves_tree.heading(col, text=tr(text, "column"), anchor="w")
-            self.saves_tree.column(col, width=width, anchor="w", stretch=col == "name")
+                                       columns=("mission", "name", "modified", "size"))
+        self.saves_tree.tag_configure("odd", background=ODD_ROW)  # every other row a shade darker
+        # The mission a checkpoint save carries on from (read_checkpoint), as the 007 launcher's Mission column.
+        for col, text, width in (("mission", "Mission", 200), ("name", "Save", 180),
+                                 ("modified", "Last saved", 150), ("size", "Size", 70)):
+            anchor = "e" if col == "size" else "w"
+            self.saves_tree.heading(col, text=tr(text, "column").upper(), anchor=anchor)
+            self.saves_tree.column(col, width=width, anchor=anchor, stretch=col != "size")
         bar = SlimScrollbar(tree_box, self.saves_tree.yview, PANEL)
         self.saves_tree.configure(yscrollcommand=bar.set)
         self.saves_tree.pack(side="left", fill="both", expand=True)
@@ -2490,19 +2649,23 @@ class SettingsView(tk.Frame):
         self.achievements_box = tk.Frame(self.pages["Achievements"], bg=PANEL)
         self.achievements_box.pack(fill="both", expand=True)
 
-        # Credits: what the port is built on, as in the README's Credits, laid out like the settings: what it is on
-        # the left, its website on the right.
-        box = self._page("Credits", columns=False)
-        row = 0
-        for title, text, url in CREDITS:
-            setting_name(box, row, title)
-            note(box, row + 1, text)
+        # Credits: what the port is built on, as in the README's Credits. Laid out as the 007 launcher's (user, 12 Dec):
+        # two columns, each name in the accent colour, what it gave the port, its website; the trademark line under both.
+        box = self._page("Credits", hints=False)
+        for i, (title, text, url) in enumerate(CREDITS):
+            col, r = (box, box.right)[i % 2], (i // 2) * 3
+            tk.Label(col, text=title, font=("Segoe UI Semibold", 12), fg=ACCENT, bg=PANEL).grid(
+                row=r, column=0, columnspan=2, sticky="w", pady=(12 if r else 0, 0))
+            wrapping(tk.Label(col, text=tr(text), font=("Segoe UI", 9), fg=FG, bg=PANEL)).grid(
+                row=r + 1, column=0, columnspan=2, sticky="ew")
             if url:
-                self._button_stack(box, row, [(tr("Website"), lambda u=url: webbrowser.open(u))])
-            row += 2
-        note(box, row, "The Bourne Conspiracy is a trademark of its owners. This project is not affiliated with or "
-                       "endorsed by Microsoft, Activision, High Moon Studios or the Ludlum estate.")
-        self.show_tab("Game files")  # always opens here, whichever tab was open last time (as the 007 launcher)
+                link_button(col, url.split("://", 1)[-1], lambda u=url: webbrowser.open(u)).grid(
+                    row=r + 2, column=0, columnspan=2, sticky="w")
+        wrapping(tk.Label(box.master, text=tr("The Bourne Conspiracy is a trademark of its owners. This project is not "
+                                              "affiliated with or endorsed by Microsoft, Activision, High Moon Studios "
+                                              "or the Ludlum estate."), font=("Segoe UI", 8), fg=DIM, bg=PANEL)).grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        self.show_tab("Game setup")  # always opens here, whichever tab was open last time (as the 007 launcher)
 
         # The bottom, in one row as the 007 launcher's (user, 7 Dec; Play is in the header): Save settings and Quit on
         # the left, the status line, then "Close launcher when the game starts" and Defaults on the right.
@@ -2519,6 +2682,7 @@ class SettingsView(tk.Frame):
                   pady=4, fg=DIM, bg=BG, activebackground=BG, activeforeground=FG, cursor="hand2"
                   ).pack(side="right", padx=(14, 0))
         v = self.vars["close_on_play"] = tk.BooleanVar(value=self.s["close_on_play"])
+        # Stays a slide switch (user, 12 Dec), the settings' on/off rows are option selectors.
         slide_switch(foot, v, BG).pack(side="right", padx=(6, 0))
         tk.Label(foot, text=tr("Close launcher when the game starts"), font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="right")
@@ -2552,12 +2716,13 @@ class SettingsView(tk.Frame):
         self.saved = saved if saved is not None else self._snapshot()
 
     # widgets ------------------------------------------------------------
-    def _page(self, title, scroll=True, columns=True):
+    def _page(self, title, scroll=True, columns=True, hints=True):
         """A tab's page. With scroll, its settings sit in a canvas with a scroll bar that shows when they don't fit;
         without (Saves, Achievements), the page lays out its own scrolling list. columns (6 Dec, the 007 launcher's
         layout): two columns of groups, the returned box the left one and box.right the right one, with the
         description of the setting pointed at in a line at the bottom; without (Credits): one column of names with
-        their notes under them and the controls at the right."""
+        their notes under them and the controls at the right. hints=False: the two columns without the description
+        line (Credits, as the 007 launcher's)."""
         if not scroll:
             page = tk.Frame(self.pages_frame, bg=PANEL, padx=22, pady=18)
             page.place(relx=0, rely=0, relwidth=1, relheight=1)
@@ -2571,7 +2736,8 @@ class SettingsView(tk.Frame):
         if columns:
             # The description line at the bottom: the setting under the mouse or with the keyboard.
             hint_bar = tk.Frame(page, bg=PANEL, padx=22)
-            hint_bar.pack(side="bottom", fill="x", pady=(0, 12))
+            if hints:
+                hint_bar.pack(side="bottom", fill="x", pady=(0, 12))
             tk.Frame(hint_bar, bg=BORDER, height=1).pack(fill="x", pady=(0, 8))
             hint_name = tk.Label(hint_bar, text="", font=("Segoe UI", 8, "bold"), fg=FOCUS, bg=PANEL, anchor="nw")
             hint_name.pack(side="left", anchor="n", padx=(0, 10))
@@ -2681,16 +2847,13 @@ class SettingsView(tk.Frame):
         return stack
 
     def _toggle(self, box, row, key, text):
-        """An on/off setting: its name on the left; on the right a slide switch (SWITCHES, user 6 Dec) or an
-        Enabled | Disabled button group. Returns the name cell and the control (to hide them together)."""
+        """An on/off setting: its name on the left; on the right an option selector, Disabled then Enabled (user,
+        12 Dec: every on/off setting, slide switches until then). Returns the name cell and the control (to hide them
+        together)."""
         v = self.vars[key] = tk.BooleanVar(value=bool(self.s[key]))
         cell = self.name_cells[key] = setting_name(box, row, text)
-        if key in SWITCHES:
-            control = slide_switch(box, v, PANEL)
-            control.grid(row=row, column=1, sticky="w", pady=4)
-            return cell, control
-        group = button_group(box, PANEL, [tr("Enabled"), tr("Disabled")], lambda: 0 if v.get() else 1,
-                             lambda i: v.set(i == 0), v)
+        group = button_group(box, PANEL, [tr("Disabled"), tr("Enabled")], lambda: 1 if v.get() else 0,
+                             lambda i: v.set(i == 1), v)
         group.grid(row=row, column=1, sticky="ew", pady=2)
         return cell, group
 
@@ -2944,7 +3107,7 @@ class SettingsView(tk.Frame):
             if found and version_key(found[0]) > version_key(VERSION):
                 self._show_update(*found)
                 if manual:
-                    self.status.set(tr("Version {version} is out: \"Download and update\" on the Game files tab.",
+                    self.status.set(tr("Version {version} is out: \"Download and update\" on the Game setup tab.",
                                        version=found[0].lstrip('vV')))
             elif manual:
                 self.status.set(tr("You have the latest version ({version}).", version=VERSION) if found
@@ -2954,7 +3117,7 @@ class SettingsView(tk.Frame):
 
     def _show_update(self, tag, url, exe_url=None):
         """An update (as the 007 launcher's, user 7 Dec): a small notice in the header above Play, which opens the
-        Game files tab; there, under Check for updates, the new version, Download and update and What's new."""
+        Game setup tab; there, under Check for updates, the new version, Download and update and What's new."""
         if self._update_shown:
             return
         self._update_shown = True
@@ -3096,14 +3259,44 @@ class SettingsView(tk.Frame):
         except (OSError, zipfile.BadZipFile) as e:
             messagebox.showerror(tr("Back up saves"), tr("Couldn't back up the saves: {error}", error=e))
             return
-        messagebox.showinfo(tr("Back up saves"), tr("Saved {file} to {folder}.\n\nTo restore it, close the game and "
-                                                    "unzip it into {saves folder}, replacing the files there.")
-                            .replace("{file}", out.name).replace("{folder}", str(out.parent))
-                            .replace("{saves folder}", str(out.parent.parent)))
+        messagebox.showinfo(tr("Back up saves"), tr("Saved {file} to {folder}.\n\nTo put it back, use Restore saves... "
+                                                    "on this tab.", file=out.name, folder=out.parent))
         try:
             open_path(str(out.parent))
         except OSError:
             pass
+
+    def restore_saves(self):
+        """Restore saves... (user, 12 Dec, from the 007 launcher): pick a backup, confirm, and it replaces the saves;
+        the current ones are backed up first, so a restore can itself be undone."""
+        title = tr("Restore saves")
+        if game_running():
+            messagebox.showerror(title, tr("Close the game first: it's still running."))
+            return
+        folder = user_data_dir(self.info) / "backups"
+        path = filedialog.askopenfilename(title=tr("Choose a saves backup"),
+                                          initialdir=str(folder) if folder.is_dir() else None,
+                                          filetypes=[(tr("Saves backups"), "*.zip"), (tr("All files"), "*.*")])
+        if not path:
+            return
+        backup = Path(path)
+        try:
+            saves_backup_entries(backup)
+        except (OSError, ValueError, zipfile.BadZipFile):
+            messagebox.showerror(title, tr("{file} isn't a saves backup made by the launcher.", file=backup.name))
+            return
+        if not messagebox.askyesno(title, tr("Replace your saves with the backup {file}?\n\nYour current saves are "
+                                             "backed up first, so you can go back to them.", file=backup.name)):
+            return
+        try:
+            before = restore_saves(self.info, backup)
+        except (OSError, ValueError, zipfile.BadZipFile) as e:
+            messagebox.showerror(title, tr("Couldn't restore the saves: {error}", error=e))
+            self.refresh_saves()
+            return
+        self.refresh_saves()
+        messagebox.showinfo(title, tr("Restored {file}.", file=backup.name) + (
+            "\n\n" + tr("Your saves from before are in {backup}.", backup=before) if before else ""))
 
     def refresh_saves(self):
         """The Saves tab's list: every saved game in the saves folder (list_saves)."""
@@ -3116,10 +3309,14 @@ class SettingsView(tk.Frame):
         for i, save in enumerate(saves):
             iid = str(i)
             self.save_paths[iid] = save["path"]
-            self.saves_tree.insert("", "end", iid=iid, values=(
-                save["name"], self._date(time.localtime(save["modified"])) +
-                time.strftime("  %H:%M", time.localtime(save["modified"])),
-                tr("{n} KB", n=f"{save['size'] / 1024:.0f}"), save["path"].name))
+            try:
+                mission = read_checkpoint(save["path"])
+            except OSError:
+                mission = None
+            self.saves_tree.insert("", "end", iid=iid, tags=("odd",) if i % 2 else (), values=(
+                mission_name(self.info, mission) if mission else "", save["name"],
+                self._date(time.localtime(save["modified"])) + time.strftime("  %H:%M", time.localtime(save["modified"])),
+                tr("{n} KB", n=f"{save['size'] / 1024:.0f}")))
         where = tr("Saves folder: {folder}", folder=root)
         count = (tr("{n} saved game. ", n=1) if len(saves) == 1 else tr("{n} saved games. ", n=len(saves))) if saves \
             else tr("No saved games yet. ")
@@ -3331,7 +3528,7 @@ class SettingsView(tk.Frame):
         try:
             if not (any(exe.parent.glob("rexgpu-native*.dll")) or any(exe.parent.glob("librexgpu-native*.so"))):
                 messagebox.showerror(tr("Play"), tr("The renderer isn't installed next to the game (rexgpu-native is "
-                                                    "missing). Repair the install from the Game files tab."))
+                                                    "missing). Repair the install from the Game setup tab."))
                 return
             start_game(args, exe.parent, game_env(s))
         except OSError as e:
@@ -3342,12 +3539,20 @@ class SettingsView(tk.Frame):
             self.after(800, self.winfo_toplevel().destroy)
 
 
+# The window's size: fixed (user, 12 Dec), WINDOW_WIDTH wide and at least WINDOW_HEIGHT tall, taller when the Game
+# setup tab needs it so that it doesn't scroll (Launcher._fit_game_setup), never more than the screen allows.
+WINDOW_WIDTH, WINDOW_HEIGHT = 980, 790
+
+
 class Launcher:
     def __init__(self):
         self.root = make_root(APP_NAME)
-        height = min(790, self.root.winfo_screenheight() - 80)
-        self.root.geometry(f"980x{height}")
-        self.root.minsize(900, 660)
+        self.base_height = min(WINDOW_HEIGHT, self.root.winfo_screenheight() - 80)
+        self.root.geometry(f"{WINDOW_WIDTH}x{self.base_height}")
+        self.root.resizable(False, False)
+        # Tk makes the window's frame again when it stops being resizable, and the new frame has Windows' plain title
+        # bar: the theme's colours put back on it.
+        style_title_bar(self.root)
         self.view = None
         s = load_settings()
         launcher_text.set_language(launcher_language(s, load_install()))
@@ -3372,6 +3577,30 @@ class Launcher:
         self._swap(SettingsView(self.root, info, on_reinstall=lambda: self.show_install(), on_locate=self.locate,
                                 on_language=lambda s, done: self._relabel(info, s, done), settings=settings,
                                 saved=saved))
+        self.root.after_idle(self._fit_game_setup)
+
+    def _fit_game_setup(self, tries=40):
+        """Make the window tall enough for the Game setup tab without its scroll bar (user, 12 Dec): the page's
+        content height against the room it has, the difference added to the window's height (within the screen).
+        Measured once the window is on screen, and again after a language change (longer notes wrap to more lines)."""
+        view = self.view
+        canvas = getattr(view, "scrollers", {}).get("Game setup")
+        if canvas is None:
+            return
+        try:
+            self.root.update_idletasks()
+            if canvas.winfo_height() <= 1:  # not laid out yet
+                if tries:
+                    self.root.after(50, lambda: self._fit_game_setup(tries - 1))
+                return
+            inner = canvas.nametowidget(canvas.itemcget(canvas.find_all()[0], "window"))
+            need = inner.winfo_reqheight() - canvas.winfo_height()
+            height = min(max(self.base_height, self.root.winfo_height() + need),
+                         self.root.winfo_screenheight() - 80)
+            if height != self.root.winfo_height():
+                self.root.geometry(f"{WINDOW_WIDTH}x{height}")
+        except (tk.TclError, IndexError, KeyError):
+            pass
 
     def _relabel(self, info, s, saved):
         """The launcher in another language: the settings screen drawn again with the settings as they stood."""

@@ -1116,6 +1116,12 @@ TEXT = {
         'El renderizador guarda los shaders que crea para no crearlos de nuevo. Si la imagen muestra fallos tras una actualización, vaciarla hace que el juego los vuelva a crear según los encuentra (algunos tirones al principio).',
         "Il renderer conserva gli shader che crea, così non vengono ricreati. Se l'immagine mostra difetti dopo un aggiornamento, svuotarla fa sì che il gioco li ricrei man mano che li incontra (qualche scatto all'inizio).",
         'Рендерер сохраняет собранные шейдеры, чтобы не собирать их заново. Если после обновления на изображении появились артефакты, очистка заставит игру собрать их снова по мере появления (сначала возможны подтормаживания).'),
+    "Your screen's shape. 16:10 and 21:9 (ultrawide) are experimental.": (
+        'Die Form deines Bildschirms. 16:10 und 21:9 (Ultrawide) sind experimentell.',
+        'La forme de votre écran. Le 16:10 et le 21:9 (ultralarge) sont expérimentaux.',
+        'La forma de tu pantalla. 16:10 y 21:9 (ultrapanorámico) son experimentales.',
+        'La forma del tuo schermo. Il 16:10 e il 21:9 (ultrawide) sono sperimentali.',
+        'Форма вашего экрана. 16:10 и 21:9 (сверхширокий) — экспериментально.'),
     "Your screen's shape. 21:9 (ultrawide) is experimental.": (
         'Die Form deines Bildschirms. 21:9 (Ultrawide) ist experimentell.',
         'La forme de votre écran. Le 21:9 (ultralarge) est expérimental.',

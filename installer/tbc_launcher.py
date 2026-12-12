@@ -118,9 +118,14 @@ GPU_PLUGIN = "native"
 RESOLUTIONS = ["Original (720p)", "1080p", "1440p", "4K"]
 ULTRAWIDE = ["2560×1080 ultrawide (experimental)", "3440×1440 ultrawide (experimental)",
              "3840×1600 ultrawide (experimental)"]
+# 16:10 (user, 12 Dec: laptops, and the Steam Deck's 1280x800), experimental: the same --aspect_ratio, narrower than
+# 16:9. The engine itself allows 4:3 to 16:9 (src/ultrawide.cpp: it clamps the width to 900..1280), so 16:10 is a
+# 1152x720 picture, which the console could already draw. 1280x800 is there to test the Deck's screen.
+SIXTEEN_TEN = ["1280×800 Steam Deck (experimental)", "1920×1200 (experimental)", "2560×1600 (experimental)"]
 RES_FLAG = {"1080p": "1080p", "1440p": "1440p", "4K": "4k"}
 RES_SIZE = {"1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160),
-            ULTRAWIDE[0]: (2560, 1080), ULTRAWIDE[1]: (3440, 1440), ULTRAWIDE[2]: (3840, 1600)}
+            ULTRAWIDE[0]: (2560, 1080), ULTRAWIDE[1]: (3440, 1440), ULTRAWIDE[2]: (3840, 1600),
+            SIXTEEN_TEN[0]: (1280, 800), SIXTEEN_TEN[1]: (1920, 1200), SIXTEEN_TEN[2]: (2560, 1600)}
 
 
 # Render threads (Graphics tab, native renderer), as in the 007 launcher: 1 = the renderer alone (original), 2 = plus
@@ -153,22 +158,30 @@ def render_thread_count(value):
     return 1 if value == RENDER_THREADS[1] else int(value)
 
 
-# Screen ratio (Display tab): which of the two lists the output resolution is chosen from.
-RATIOS = ["16:9", "21:9"]
+# Screen ratio (Display tab): which list the output resolution is chosen from. 16:10 between the two (user, 12 Dec).
+RATIOS = ["16:9", "16:10", "21:9"]
+RATIO_RESOLUTIONS = {RATIOS[0]: RESOLUTIONS, RATIOS[1]: SIXTEEN_TEN, RATIOS[2]: ULTRAWIDE}
 
 
 def is_ultrawide(resolution):
-    return resolution in ULTRAWIDE
+    """An output whose picture isn't 16:9 (ultrawide or 16:10): the game draws its shape (--aspect_ratio). The name
+    is from when ultrawide was the only one."""
+    return resolution in ULTRAWIDE or resolution in SIXTEEN_TEN
+
+
+def ratio_of(resolution):
+    """The screen ratio an output resolution belongs to."""
+    return next((r for r, outs in RATIO_RESOLUTIONS.items() if resolution in outs), RATIOS[0])
 
 
 def ratio_resolutions(ratio):
     """The output resolutions offered for a screen ratio."""
-    return list(ULTRAWIDE) if ratio == RATIOS[1] else list(RESOLUTIONS)
+    return list(RATIO_RESOLUTIONS.get(ratio, RESOLUTIONS))
 
 
 def picture_width(resolution):
     """The game's 720-line picture width for an output resolution: 1280 for 16:9, wider for
-    ultrawide (720 x the screen's shape, to 8 pixels, as src/ultrawide.cpp rounds it)."""
+    ultrawide, narrower for 16:10 (720 x the screen's shape, to 8 pixels, as src/ultrawide.cpp rounds it)."""
     if not is_ultrawide(resolution):
         return 1280
     w, h = RES_SIZE[resolution]
@@ -543,10 +556,10 @@ def load_settings():
     except (TypeError, ValueError):
         s["monitor"] = DEFAULTS["monitor"]
     s.pop("aspect", None)  # the old separate "picture shape" setting: now set by the resolution
-    if s.get("resolution") not in RESOLUTIONS + ULTRAWIDE:
+    if s.get("resolution") not in RESOLUTIONS + ULTRAWIDE + SIXTEEN_TEN:
         s["resolution"] = DEFAULTS["resolution"]
     s["render_scale"] = matching_scale(s["resolution"], s["render_scale"])
-    s["screen_ratio"] = RATIOS[1] if is_ultrawide(s["resolution"]) else RATIOS[0]  # follows the saved output
+    s["screen_ratio"] = ratio_of(s["resolution"])  # follows the saved output
     if s.get("fps_counter") not in FPS_COUNTER:  # 0.2.8 and earlier: a Show FPS counter checkbox
         s["fps_counter"] = "FPS" if s.get("show_fps") else "Off"
     s.pop("show_fps", None)
@@ -2438,7 +2451,7 @@ class SettingsView(tk.Frame):
         else:
             self.vars["monitor"] = tk.StringVar(value=self.s.get("monitor", "0"))
         self._choice(box, row, "screen_ratio", "Screen ratio", RATIOS)
-        note(box, row + 1, "Your screen's shape. 21:9 (ultrawide) is experimental.")
+        note(box, row + 1, "Your screen's shape. 16:10 and 21:9 (ultrawide) are experimental.")
         self._choice(box, row + 2, "resolution", "Output resolution", ratio_resolutions(self.s["screen_ratio"]),
                      per_row=4, texts=resolution_label)
         note(box, row + 3, "The size of the picture on your screen.")
@@ -2955,8 +2968,9 @@ class SettingsView(tk.Frame):
         resolutions = self._resolutions()
         self._set_combo_values("resolution", resolutions)
         if self.vars["resolution"].get() not in resolutions:
-            # The other ratio's output was chosen: its counterpart (1440p <-> 3440x1440), else the ratio's default.
-            fallback = ULTRAWIDE[1] if self.vars["screen_ratio"].get() == RATIOS[1] else "1440p"
+            # Another ratio's output was chosen: the new ratio's default (1440p, 3440x1440, 1920x1200).
+            fallback = {RATIOS[1]: SIXTEEN_TEN[1], RATIOS[2]: ULTRAWIDE[1]}.get(self.vars["screen_ratio"].get(),
+                                                                                "1440p")
             self.vars["resolution"].set(fallback)  # re-enters
             return
         resolution = self.vars["resolution"].get()

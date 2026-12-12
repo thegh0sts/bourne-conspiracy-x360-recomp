@@ -1,0 +1,47 @@
+diff --git a/include/rex/ui/window.h b/include/rex/ui/window.h
+--- a/include/rex/ui/window.h
++++ b/include/rex/ui/window.h
+@@ -587,6 +587,8 @@ class Window {
+ 
+   void OnMinimized(WindowDestructionReceiver& destruction_receiver);
+   void OnRestored(WindowDestructionReceiver& destruction_receiver);
++  // tbc (0024): reconnects the presenter after a restore or regained focus (window.cpp).
++  void RetryPresenterSurface(const char* why);
+ 
+   // These functions may usually also be called as part of the opening process
+   // from within OpenImpl (directly or through the platform event handler
+diff --git a/src/ui/window.cpp b/src/ui/window.cpp
+--- a/src/ui/window.cpp
++++ b/src/ui/window.cpp
+@@ -625,6 +625,8 @@ void Window::OnFocusUpdate(bool new_has_focus, WindowDestructionReceiver& destru
+     return;
+   }
+   has_focus_ = new_has_focus;
++  // tbc (0024): back from Alt+Tab, reconnect the presenter (see OnRestored).
++  if (has_focus_) RetryPresenterSurface("focus");
+   UISetupEvent e(this);
+   if (has_focus_) {
+     SendEventToListeners([&e](auto listener) { listener->OnGotFocus(e); }, destruction_receiver);
+@@ -664,7 +666,22 @@ void Window::OnMinimized(WindowDestructionReceiver& destruction_receiver) {
+   SendEventToListeners([&e](auto listener) { listener->OnMinimized(e); }, destruction_receiver);
+ }
+ 
++// tbc (0024): Alt+Tab out of exclusive fullscreen minimizes the window; the surface becomes zero-area, the
++// presenter disconnects and waits for a "state change" (a resize) to reconnect (kUnconnectedRetryAtStateChange,
++// paint mode none). Restored at the same size, the window reports no size change (OnActualSizeUpdate returns
++// early), so the presenter never reconnected: a frozen/black picture while the game ran on, with sound (12 Dec 2026,
++// an RTX 5070 Ti player; reproduced on an RTX 4080 SUPER). Treat restore and regaining focus as that state change.
++// Harmless when connected: an unchanged swap chain reconnects as kSuccessUnchanged.
++void Window::RetryPresenterSurface(const char* why) {
++  if (!presenter_surface_ || !presenter_) {
++    return;
++  }
++  REXLOG_INFO("Window: {}: reconnecting the presenter to the surface", why);
++  presenter_->OnSurfaceResizeFromUIThread();
++}
++
+ void Window::OnRestored(WindowDestructionReceiver& destruction_receiver) {
++  RetryPresenterSurface("restored");
+   if (!CanSendEventsToListeners()) {
+     return;
+   }

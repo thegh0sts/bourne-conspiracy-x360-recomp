@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.19 (2026-12-12)
+
+**Alt+Tab in Fullscreen no longer leaves a black or frozen picture.** Needs a reinstall (**Reinstall now** in the launcher): the SDK changed (bundle tbc27).
+
+### Display
+- With **Display mode: Fullscreen** (exclusive fullscreen), switching away with Alt+Tab and back left the picture black or frozen while the game and its sound ran on (reported by the RTX 5070 Ti player; reproduced on an RTX 4080 SUPER). Alt+Tab minimizes an exclusive-fullscreen window: the surface becomes zero-area, the presenter disconnects and waits for a resize to reconnect, but the window comes back at the same size, so no resize is reported and it never reconnected (log: "Presenter paint mode -> none" and nothing after). **SDK patch `0024-presenter-reconnect-after-alt-tab`** (`src/ui/window.cpp`, `include/rex/ui/window.h`): restoring the window or regaining focus now reconnects the presenter (`Window::RetryPresenterSurface`, the same call a resize makes; harmless when already connected). Logs "Window: focus/restored: reconnecting the presenter to the surface". Tested: two Alt+Tabs in Fullscreen at 3840x2160, the picture back within ~15 ms each time. Borderless and Windowed were not affected.
+
+### Graphics crashes
+- A player with an RTX 50 card reports that 0.3.18's change (no demote to helper on RTX 50, renderer patch 0042) fixed their crash.
+
+### Building
+- Patch tag tbc23; SDK bundle tbc27.
+
 ## 0.3.18 (2026-12-12)
 
 **A likely fix for the RTX 50 series crash.** Needs a reinstall (**Reinstall now** in the launcher): the renderer changed (SDK bundle tbc26).

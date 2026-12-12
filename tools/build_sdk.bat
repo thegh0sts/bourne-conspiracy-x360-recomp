@@ -26,7 +26,7 @@ set "PATCHES=0002 0003 0004 0006 0008 0009 0024 0026 0027 0029 0030 0031"
 rem Our own SDK fixes (tools\sdk-patches\*.patch), applied after Skullburglar's. Change this tag
 rem when that folder changes, so an existing SDK checkout is patched again.
 rem The tag must differ from the other ports' (Eat Lead: own12/own13), which share C:\rexglue-src.
-set "OWN_PATCHES=tbc22"
+set "OWN_PATCHES=tbc23"
 set "PATCH_SET=%PATCHES% %OWN_PATCHES%"
 
 set "WORK=%~1"

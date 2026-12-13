@@ -5,7 +5,7 @@ rem and start the game with --gpu_plugin=native.
 rem
 rem Run from an "x64 Native Tools Command Prompt for VS", like build_sdk.bat.
 rem
-rem   tools\build_native.bat [work folder]      (default C:\rexglue-src)
+rem   tools\build_native.bat [work folder]      (default I:\rgsdk\rexglue-src)
 rem
 rem tools\build_sdk.bat on its own builds the SDK without the plugin again.
 rem
@@ -15,7 +15,7 @@ rem tbc.exe relinks. So copy the plugin we just built straight into tbc's build 
 setlocal
 set "TBC_NATIVE=1"
 set "WORK=%~1"
-if "%WORK%"=="" set "WORK=C:\rexglue-src"
+if "%WORK%"=="" set "WORK=I:\rgsdk\rexglue-src"
 call "%~dp0build_sdk.bat" %*
 if errorlevel 1 exit /b %ERRORLEVEL%
 set "PLUGIN=%WORK%\rexglue-sdk\out\install\win-amd64\bin\rexgpu-nativerd.dll"

@@ -7,10 +7,10 @@ rem Bourne's asset-reader changes (tools\n1probe\ue3: UE3 v511 packages, no text
 rem (tools\n1probe\n1patch) laid over them.
 rem tools\n1 is made again on every run (its target\ folder, cargo's build output, is kept).
 rem
-rem   tools\build_n1.bat [work folder]      (default C:\rexglue-src; build_native.bat must have run there once)
+rem   tools\build_n1.bat [work folder]      (default I:\rgsdk\rexglue-src; build_native.bat must have run there once)
 setlocal
 set "WORK=%~1"
-if "%WORK%"=="" set "WORK=C:\rexglue-src"
+if "%WORK%"=="" set "WORK=I:\rgsdk\rexglue-src"
 set "SKULL=%WORK%\skullburglar"
 set "SKULL_COMMIT=67aacb28670077e839f84931dee9b162526bbdb2"
 set "TOOLS=%~dp0"

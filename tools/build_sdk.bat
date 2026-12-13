@@ -5,7 +5,7 @@ rem
 rem Run from an "x64 Native Tools Command Prompt for VS" (it provides clang, cmake and ninja).
 rem Needs git and an internet connection. Takes a while: the SDK is a large build.
 rem
-rem   tools\build_sdk.bat [work folder]      (default C:\rexglue-src)
+rem   tools\build_sdk.bat [work folder]      (default I:\rgsdk\rexglue-src)
 rem
 rem With TBC_NATIVE=1 set (tools\build_native.bat does it), the SDK is also built with Vulkan
 rem and with Skullburglar's native renderer as a second GPU plugin (native-plugin\).
@@ -25,12 +25,12 @@ rem 6 logical processors it filled about 10 MB of game.log in 15 seconds: GitHub
 set "PATCHES=0002 0003 0004 0006 0008 0009 0024 0026 0027 0029 0030 0031"
 rem Our own SDK fixes (tools\sdk-patches\*.patch), applied after Skullburglar's. Change this tag
 rem when that folder changes, so an existing SDK checkout is patched again.
-rem The tag must differ from the other ports' (Eat Lead: own12/own13), which share C:\rexglue-src.
+rem The tag must differ from the other ports' (Eat Lead: own12/own13), which share I:\rgsdk\rexglue-src.
 set "OWN_PATCHES=tbc26"
 set "PATCH_SET=%PATCHES% %OWN_PATCHES%"
 
 set "WORK=%~1"
-if "%WORK%"=="" set "WORK=C:\rexglue-src"
+if "%WORK%"=="" set "WORK=I:\rgsdk\rexglue-src"
 set "SDK=%WORK%\rexglue-sdk"
 set "SKULL=%WORK%\skullburglar"
 

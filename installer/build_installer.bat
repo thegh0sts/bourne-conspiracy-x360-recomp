@@ -8,7 +8,7 @@ rem The SDK folder is a ReXGlue SDK install made by ..\tools\build_native.bat (F
 rem performance patches and Skullburglar's native Vulkan renderer, the default renderer;
 rem ..\tools\build_sdk.bat alone leaves the native renderer out and players get Xenos).
 rem It's zipped into the exe, so the installer needs no SDK download.
-rem Default: C:\rexglue-src\rexglue-sdk\out\install\win-amd64 if it exists. Without one, the
+rem Default: I:\rgsdk\rexglue-src\rexglue-sdk\out\install\win-amd64 if it exists. Without one, the
 rem installer downloads the stock SDK from GitHub instead. SDK_ZIP (environment) names a
 rem ready-made bundle zip to use instead (GitHub's build, .github\workflows\launcher.yml).
 setlocal
@@ -24,7 +24,7 @@ if not defined PYEXE (echo Python 3 not found: install it from python.org, or tu
 echo Python: %PYEXE%
 
 set "SDK_FOLDER=%~1"
-if "%SDK_FOLDER%"=="" if exist "C:\rexglue-src\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=C:\rexglue-src\rexglue-sdk\out\install\win-amd64"
+if "%SDK_FOLDER%"=="" if exist "I:\rgsdk\rexglue-src\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=I:\rgsdk\rexglue-src\rexglue-sdk\out\install\win-amd64"
 rem Name of the bundled SDK: bump the suffix whenever the SDK build changes, so existing
 rem installs replace their SDK on the next install or repair.
 set "SDK_BUNDLE=rexglue-sdk-0.10.1-tbc28-win-amd64.zip"

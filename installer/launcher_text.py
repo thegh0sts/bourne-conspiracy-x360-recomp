@@ -3046,3 +3046,63 @@ TEXT = {
         'Inverti mouse su/giù',
         'Инвертировать мышь по вертикали'),
 }
+
+# The launcher's new layout (14 Dec 2026: sidebar, Play page, settings in rows; from the 007 launcher, whose German,
+# French, Spanish and Italian are reused here).
+TEXT.update({
+    "Ready to play": ('Bereit zum Spielen', 'Prêt à jouer', 'Listo para jugar', 'Pronto per giocare', 'Готово к игре'),
+    "Settings are saved as you change them.": (
+        'Einstellungen werden beim Ändern gespeichert.', 'Les paramètres sont enregistrés dès que vous les modifiez.',
+        'Los ajustes se guardan al cambiarlos.', 'Le impostazioni vengono salvate quando le cambi.',
+        'Настройки сохраняются сразу при изменении.'),
+    "Robert Ludlum's": ('Robert Ludlum’s', 'Robert Ludlum’s', 'Robert Ludlum’s', 'Robert Ludlum’s', 'Роберт Ладлэм'),
+    "PC PORT": ('PC-PORTIERUNG', 'PORTAGE PC', 'PORT PARA PC', 'PORT PER PC', 'ПОРТ ДЛЯ ПК'),
+    "Settings": ('Einstellungen', 'Paramètres', 'Ajustes', 'Impostazioni', 'Настройки'),
+    "Launcher": ('Launcher', 'Lanceur', 'Lanzador', 'Launcher', 'Лаунчер'),
+    "Last save": ('Letzter Spielstand', 'Dernière sauvegarde', 'Última partida guardada', 'Ultimo salvataggio',
+                  'Последнее сохранение'),
+    "Open saves": ('Spielstände öffnen', 'Ouvrir les sauvegardes', 'Abrir partidas guardadas', 'Apri i salvataggi',
+                   'Открыть сохранения'),
+    "Quick settings": ('Schnelleinstellungen', 'Réglages rapides', 'Ajustes rápidos', 'Impostazioni rapide',
+                       'Быстрые настройки'),
+    "All settings": ('Alle Einstellungen', 'Tous les paramètres', 'Todos los ajustes', 'Tutte le impostazioni',
+                     'Все настройки'),
+    "Game built for {version}": ('Spiel erstellt für {version}', 'Jeu compilé pour {version}',
+                                 'Juego compilado para {version}', 'Gioco compilato per {version}',
+                                 'Игра собрана для {version}'),
+    "Reinstall needed": ('Neuinstallation nötig', 'Réinstallation nécessaire', 'Hace falta reinstalar',
+                         'Reinstallazione necessaria', 'Нужна переустановка'),
+    "No Vulkan graphics card found": (
+        'Keine Vulkan-Grafikkarte gefunden', 'Aucune carte graphique Vulkan trouvée',
+        'No se encontró ninguna tarjeta gráfica Vulkan', 'Nessuna scheda grafica Vulkan trovata',
+        'Видеокарта с Vulkan не найдена'),
+    "Find a setting…": ('Einstellung suchen…', 'Chercher un paramètre…', 'Buscar un ajuste…',
+                        'Cerca un’impostazione…', 'Найти настройку…'),
+    "No settings match “{query}”.": (
+        'Keine Einstellung passt zu „{query}“.', 'Aucun paramètre ne correspond à « {query} ».',
+        'Ningún ajuste coincide con «{query}».', 'Nessuna impostazione corrisponde a «{query}».',
+        'Нет настроек по запросу «{query}».'),
+    "Saved": ('Gespeichert', 'Enregistré', 'Guardado', 'Salvato', 'Сохранено'),
+    "Saving…": ('Wird gespeichert…', 'Enregistrement…', 'Guardando…', 'Salvataggio…', 'Сохранение…'),
+    "Reset tab": ('Tab zurücksetzen', 'Réinitialiser l’onglet', 'Restablecer pestaña', 'Ripristina scheda',
+                  'Сбросить вкладку'),
+    "Put the {tab} settings back to their defaults?": (
+        'Die Einstellungen unter {tab} auf die Standardwerte zurücksetzen?',
+        'Remettre les paramètres de l’onglet {tab} à leurs valeurs par défaut ?',
+        '¿Restablecer los ajustes de {tab} a sus valores predeterminados?',
+        'Ripristinare i valori predefiniti delle impostazioni di {tab}?',
+        'Вернуть настройки вкладки «{tab}» к значениям по умолчанию?'),
+    "Couldn't save the settings: {error}": (
+        'Die Einstellungen konnten nicht gespeichert werden: {error}', "Impossible d'enregistrer les paramètres : {error}",
+        'No se pudieron guardar los ajustes: {error}', 'Impossibile salvare le impostazioni: {error}',
+        'Не удалось сохранить настройки: {error}'),
+    "Unlimited": ('Unbegrenzt', 'Illimité', 'Ilimitado', 'Illimitato', 'Без ограничения'),
+    "30 is the original.": ('30 ist das Original.', '30 est l’original.', '30 es el original.', '30 è l’originale.',
+                            '30 — как в оригинале.'),
+    "Borderless covers the screen and keeps your desktop's resolution: quick to Alt+Tab out of.": (
+        'Rahmenlos füllt den Bildschirm und behält die Auflösung des Desktops: schnell per Alt+Tab zu verlassen.',
+        'Sans bordure couvre l’écran et garde la résolution du bureau : on en sort vite avec Alt+Tab.',
+        'Sin bordes cubre la pantalla y mantiene la resolución del escritorio: se sale rápido con Alt+Tab.',
+        'Senza bordi copre lo schermo e mantiene la risoluzione del desktop: si esce in fretta con Alt+Tab.',
+        'Без рамки занимает весь экран и сохраняет разрешение рабочего стола: быстро переключаться по Alt+Tab.'),
+})

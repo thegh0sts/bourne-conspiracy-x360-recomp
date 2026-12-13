@@ -4,9 +4,9 @@
 - **RTX 50 series:** the graphics driver reset (game closing) at the same spot each time, such as the Paris car chase, is fixed. RTX 50 cards now end hidden pixels with a different GPU instruction; a player who crashed in the car chase every time finished the game with it. Other cards are unchanged. If it still happens to you, turn on **Graphics crash checks** and send the crash report (**Game setup > Save crash report**).
 
 ### Launcher
-- **Game setup** tab (was Game files), with Achievement pop-ups moved there.
-- On/off settings are **Disabled / Enabled** selectors; **Credits** and **Saves** have a new layout.
-- **Restore saves...** puts a saves backup back (your current saves are backed up first).
+- **New layout**: a sidebar (Play, Settings, Saves, Achievements, Credits), a **Play** page with your last save, quick settings and the graphics card the game will use, and one **Play** button at the bottom right.
+- **Settings** in rows, each with its description, a **search** box and **Reset tab**. Settings are saved as you change them.
+- **Saves**: a Mission column, and **Restore saves...** puts a saves backup back (your current saves are backed up first).
 - New settings: **Screen** (for PCs with more than one screen), **16:10** screen ratio (1280x800 for the Steam Deck, 1920x1200, 2560x1600; experimental), **Shadow resolution**, **Black bars in in-game cutscenes**.
 
 Native renderer by the [Skullburglar](https://github.com/nlwstein/skullburglar) project (BSD 3-Clause). GPU crash dumps use NVIDIA Nsight Aftermath (`GFSDK_Aftermath_Lib.x64.dll`, under NVIDIA's licence: see the `licenses` folder).

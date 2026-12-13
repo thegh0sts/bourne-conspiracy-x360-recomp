@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.20 (2026-12-13)
+## 0.3.20 (2026-12-14)
 
 **The RTX 50 series graphics crash is fixed, and the launcher has a new layout.** Needs a reinstall (**Reinstall now** in the launcher): the SDK and renderer changed (bundle tbc29).
 
@@ -11,12 +11,13 @@
 - **Renderer patch `0043-crash-report-draw-targets`**: the crash report shows each unfinished draw's colour formats, write masks and depth format.
 
 ### Launcher
-- The **Game files** tab is now **Game setup**; its Installation and Help buttons are laid out as the 007 launcher's (Install again... / Locate install... side by side). **Achievement pop-ups** moved there from Display.
-- Every on/off setting is a **Disabled / Enabled** selector (Close launcher when the game starts stays a switch).
-- **Credits** and **Saves** laid out as the 007 launcher's. Saves has a **Mission** column and **Restore saves...**: pick a backup and it replaces your saves (your current saves are backed up first; refused while the game runs).
-- New: **Screen** (which screen the game opens on, with two or more), **16:10** screen ratio (1280x800 for the Steam Deck, 1920x1200, 2560x1600; experimental: the game draws a 1152x720 picture), **Shadow resolution** (Original, 2x, 4x), **Black bars in in-game cutscenes**.
-- The window is a fixed size, tall enough for Game setup not to scroll; the tabs span the full width; the title bar keeps its colours.
+- **New layout, as the 007 launcher's**: a sidebar with the title and Play, Settings, Saves, Achievements and Credits, the version and Check for updates at its foot; the page on a card beside it; a footer with the status (green **Ready to play**, amber **Reinstall needed** while the game isn't this launcher's build), "Close launcher when the game starts" (still a switch) and **Play**. Window 1000x790, fixed; the key-art header is gone.
+- **Play** page: the last save (mission and when), an update when there is one, **Quick settings** (Display mode, Output resolution, Frame rate, Input device, Achievement pop-ups: the same settings as on the Settings tabs) and, at the bottom, the graphics card the game will use and its memory, and the game's build.
+- **Settings**: tabs Game setup, Display, Graphics, Audio, Camera, Controls; each setting a row with its description always shown and its control on the right: a few short choices side by side, longer lists as a drop-down, on/off settings as **Disabled / Enabled**. Output and render resolution are shown by height (720p, 1080p...) and follow the screen ratio; Frame rate is 30 / 60 / 120 / 144 / Unlimited. A **search** box (with each tab's matches) and **Reset tab**. Settings are **saved as they change** (no Save settings, Quit or Defaults buttons). Launcher language moved to Game setup > Launcher.
+- **Saves** has a **Mission** column and **Restore saves...**: pick a backup and it replaces your saves (your current saves are backed up first; refused while the game runs). **Credits** as the 007 launcher's.
+- New settings: **Screen** (which screen the game opens on, with two or more), **16:10** screen ratio (1280x800 for the Steam Deck, 1920x1200, 2560x1600; experimental: the game draws a 1152x720 picture), **Shadow resolution** (Original, 2x, 4x), **Black bars in in-game cutscenes**.
 - Keyboard and mouse: Aim assist off works as in 0.3.19 (the reticle doesn't stick to targets). The test build's extra changes (no lock-on pan, no aiming camera turn) froze the crosshair behind cover and after Bourne Instinct, and were taken out.
+- 23 new launcher strings, in German, French, Spanish, Italian and Russian (AI-translated).
 
 ### Building
 - Repository and SDK work folder moved: the build scripts default to `I:\rgsdk\rexglue-src` (pass another folder as the first argument).

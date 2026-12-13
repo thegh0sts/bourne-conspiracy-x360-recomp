@@ -38,7 +38,7 @@ from tbc_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, 
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
                            write_shortcut)
 
-VERSION = "0.3.19-test1"
+VERSION = "0.3.20"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -57,7 +57,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.3.19-test1"
+GAME_VERSION = "0.3.20"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
@@ -755,27 +755,6 @@ def _edit_camera_for_mouse(body, smoothing=0.25):
     return "\r\n".join(lines)
 
 
-# Aim assist off with keyboard and mouse: the aiming cameras (over the shoulder, crouching with a gun, shooting from
-# cover) have an OrbitRotateToTarget behaviour that turns the camera towards the target by itself (TargetingSpeed
-# 7-8, StickToTargetAfterRecenterDelay 0.17 s): with a mouse it drags the view. TargetingSpeed 0 stops the turn; the
-# framing cameras outside aiming keep theirs.
-AIM_ROTATE_TO_TARGET = ("ExteriorOverTheShoulderOrbitRotateToTargetCameraBehavior",
-                        "ExteriorCrouchingWithGunOrbitRotateToTargetCameraBehavior",
-                        "ExteriorWallworkShootingOrbitRotateToTargetCameraBehavior")
-
-
-def _edit_camera_no_target_pull(body):
-    lines = body.split("\r\n")
-    on = False
-    for i, line in enumerate(lines):
-        if line.startswith("["):
-            on = line[1:].split(" ", 1)[0] in AIM_ROTATE_TO_TARGET
-            continue
-        if on and line.split("=", 1)[0] == "TargetingSpeed":
-            lines[i] = "TargetingSpeed=0"
-    return "\r\n".join(lines)
-
-
 # Controller camera (the game's own copy of the config; the keyboard-and-mouse copy gets the mouse
 # rates above instead). The look scales (_edit_look_scales) only shape the stick's travel: at full
 # stick the camera turns at the orbit behaviour's YawSpeed / PitchSpeed (35 to 120 degrees a
@@ -973,14 +952,10 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         # mouse: made for a stick, it drags the camera against the mouse. One value for the whole
         # session, so a controller used alongside goes without it too.
         edits.append(("Xe-BourneGame.ini", "Hm_Engine.HmTargetCirclePositionAdjuster", "MaxStrafeSticky", "0"))
-        # And the two other pulls towards a target, which the strafe stickiness alone left on (a player on 12 Dec:
-        # "aim assist still functions" with it off): the lock-on aim's pan towards the target it picks
-        # (TargetAssistPanDistanceScalar, 1 in the game), and the aiming cameras turning towards the target on their
-        # own (_edit_camera_no_target_pull).
-        edits.append(("Xe-BourneGame.ini", "BourneGame.BnPlayerTargetingLockOn", "TargetAssistPanDistanceScalar", "0"))
-        no_target_pull = True
-    else:
-        no_target_pull = False
+        # Not turned off (tried in 0.3.19-test1, 13 Dec, and taken out): the lock-on's pan towards its target
+        # (BnPlayerTargetingLockOn TargetAssistPanDistanceScalar 0) and the aiming cameras' turn to the target
+        # (OrbitRotateToTarget TargetingSpeed 0). A player then couldn't move the crosshair when shooting from cover,
+        # and Bourne Instinct (Q) left it stuck on a target.
 
     if turn != 100:
         # The camera's top yaw rate (100 in the original): a cap on how fast it can turn,
@@ -988,7 +963,7 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
         edits.append(("Xe-BourneInput.ini", "BourneNative.BnPlayerInput", "MaxYawRate", f"{100 * turn / 100:g}"))
 
     if (not edits and fov == 100 and not look_edit and not fight_mouse and not mouse_camera and not camera_free
-            and not stick_camera and not no_target_pull):
+            and not stick_camera):
         return None, 0
 
     files = cfg.decode(conf_bak.read_bytes())
@@ -1028,14 +1003,6 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
                 continue
             name, body = files[i]
             files[i] = (name, _edit_camera_freedom(body, wide_pitch, no_recenter))
-    if no_target_pull:
-        for short in ("Xe-BourneCamera.ini", "BourneCamera.ini"):
-            try:
-                i = cfg.find_file(files, short)
-            except SystemExit:
-                continue
-            name, body = files[i]
-            files[i] = (name, _edit_camera_no_target_pull(body))
     if stick_camera:
         for short in ("Xe-BourneCamera.ini", "BourneCamera.ini"):
             try:
@@ -1045,7 +1012,7 @@ def _build_game_config(conf_bak: Path, s, kbm: bool):
             name, body = files[i]
             files[i] = (name, _edit_camera_for_stick(body, turn / 100, stick_smoothing / 100, linear_stick))
     return files, (len(edits) + (fov != 100) + look_edit + fight_mouse + mouse_camera + camera_free
-                   + stick_camera + no_target_pull)
+                   + stick_camera)
 
 
 def apply_intro_skip(game: Path, skip: bool) -> None:
@@ -2596,8 +2563,8 @@ class SettingsView(tk.Frame):
         note(kbm, 5, "The mouse's movement goes straight into the camera's angles. Disabled: it's turned into a "
                      "right-stick push.")
         self._toggle(kbm, 6, "kbm_aim_assist", "Aim assist")
-        note(kbm, 7, "The game's aim help, made for a controller: the reticle sticking to targets, the lock-on aim "
-                     "pulling towards them and the aiming camera turning to them. Off by default with keyboard and mouse.")
+        note(kbm, 7, "The game's sticky aim, made for a controller: the reticle sticking to a target while you strafe. "
+                     "Off by default with keyboard and mouse.")
         self._subheading(kbm_right, 0, "Sensitivity")
         self._slider(kbm_right, 1, "mouse_sensitivity", "Mouse sensitivity (%)", 10, 400, 5)
         self._slider(kbm_right, 2, "aim_sensitivity", "Aiming sensitivity (% of mouse)", 20, 200, 5)

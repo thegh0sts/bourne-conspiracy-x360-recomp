@@ -20,7 +20,7 @@ diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
 -      REXLOG_ERROR("gfx native: GPU fault: {} draw {} of frame {}, {} vertices: vs {:016X} ps {:016X} (marker {}, "
 -                   "{} draws recorded after it)",
 -                   what, d->draw, d->frame, d->count, d->vs, d->ps, number, checkpoint_next_ - number);
-+      // tbc (0044): and its targets: "c" colour formats / write masks (VkFormat numbers, "-" = none bound), depth.
++      // tbc (0043): and its targets: "c" colour formats / write masks (VkFormat numbers, "-" = none bound), depth.
 +      std::string targets = "c";
 +      for (uint32_t i = 0; i < 4; ++i) {
 +        targets += d->color[i] ? " " + std::to_string(d->color[i]) + "/" + std::to_string(d->write_mask[i]) : " -";
@@ -39,7 +39,7 @@ diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
    struct CheckpointDraw {
      uint64_t vs = 0, ps = 0, draw = 0, frame = 0;
      uint32_t count = 0, number = 0;
-+    // tbc (0044): the draw's pipeline targets: colour formats (VkFormat, 0 = none bound), their write masks, depth.
++    // tbc (0043): the draw's pipeline targets: colour formats (VkFormat, 0 = none bound), their write masks, depth.
 +    uint32_t color[4] = {}, write_mask[4] = {}, depth = 0;
    };
    static constexpr uint32_t kCheckpointDraws = 1u << 16;

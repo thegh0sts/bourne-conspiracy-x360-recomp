@@ -1,25 +1,26 @@
 diff --git a/include/rex/graphics/pipeline/shader/spirv_translator.h b/include/rex/graphics/pipeline/shader/spirv_translator.h
 --- a/include/rex/graphics/pipeline/shader/spirv_translator.h
 +++ b/include/rex/graphics/pipeline/shader/spirv_translator.h
-@@ -421,6 +421,13 @@
-     // shaders that kill (RTX 40 with OpKill, RTX 50 with demote too). Needs sample rate shading; not with fragment shader
-     // interlock.
-     bool kill_by_sample_mask = false;
-+    // tbc (0027), tests for the NVIDIA GPU resets at the end of killing pixel shaders:
+@@ -410,6 +410,14 @@
+     // Host pixels per guest pixel of a fractional render resolution (below 1; on top of the integer draw
+     // resolution scale): pixel shader positions (param gen) are divided by it to stay in guest pixels.
+     float render_scale = 1.0f;
++    // tbc (0025), for NVIDIA GPU resets at the final return of pixel shaders that kill (Paris car chase, 2026-12;
++    // RTX 50 with demote, RTX 40 with OpKill):
++    // - terminate_invocation: OpTerminateInvocation (SPV_KHR_terminate_invocation, Vulkan 1.3
++    //   shaderTerminateInvocation) wherever OpKill would be emitted. Fixed the resets on RTX 50.
 +    // - all_kills_demote: the alpha test and alpha to coverage demote the pixel to a helper invocation (as the guest
 +    //   kill does) instead of OpKill, so a demoting shader has no OpKill at all. Needs demote_to_helper_invocation.
-+    // - terminate_invocation: OpTerminateInvocation (SPV_KHR_terminate_invocation, Vulkan 1.3
-+    //   shaderTerminateInvocation) wherever OpKill would be emitted.
-+    bool all_kills_demote = false;
 +    bool terminate_invocation = false;
++    bool all_kills_demote = false;
    };
  
    SpirvShaderTranslator(const Features& features, bool native_2x_msaa_with_attachments,
-@@ -976,6 +983,9 @@
-   bool alpha_to_coverage_kill_only_ = false;
-   // tbc (0026): this pixel shader kills through gl_SampleMask (Features::kill_by_sample_mask).
-   bool kill_by_sample_mask_active_ = false;
-+  // tbc (0027): emits the instruction that ends or demotes a killed pixel (OpKill, OpTerminateInvocation or, with
+@@ -961,6 +969,9 @@
+   spv::Id output_fragment_depth_;
+   // For host render targets and only when needed - int[1].
+   spv::Id output_fragment_sample_mask_;
++  // tbc (0025): emits the instruction that ends or demotes a killed pixel (OpKill, OpTerminateInvocation or, with
 +  // allow_demote and Features::all_kills_demote, OpDemoteToHelperInvocation). True if it ends the block.
 +  bool EmitPixelKill(bool allow_demote);
  
@@ -32,7 +33,7 @@ diff --git a/include/rex/ui/vulkan/device.h b/include/rex/ui/vulkan/device.h
  
      bool shaderDemoteToHelperInvocation = false;
  
-+    // VK_KHR_shader_terminate_invocation (#216, promoted to 1.3); tbc (0027): only enabled on 1.3 devices.
++    // VK_KHR_shader_terminate_invocation (#216, promoted to 1.3); tbc (0025): only enabled on 1.3 devices.
 +
 +    bool shaderTerminateInvocation = false;
 +
@@ -49,41 +50,41 @@ diff --git a/src/graphics/pipeline/shader/spirv_translator_rb.cpp b/src/graphics
 -        builder_->createNoResultOp(spv::OpKill);
 -        // OpKill terminates the block.
 -        kill_pixel_if.makeEndIf(false);
-+        // tbc (0027): OpKill or OpTerminateInvocation, both end the block.
++        // tbc (0025): OpKill or OpTerminateInvocation, both end the block.
 +        kill_pixel_if.makeEndIf(!EmitPixelKill(false));
        }
      }
    }
-@@ -581,9 +580,8 @@
+@@ -578,9 +577,8 @@
          } else {
            // TODO(Triang3l): Use OpTerminateInvocation when SPIR-V 1.6 is
            // targeted.
 -          builder_->createNoResultOp(spv::OpKill);
 -          // OpKill terminates the block.
 -          branch_to_alpha_test_kill_merge = false;
-+          // tbc (0027): OpKill, OpTerminateInvocation or a demote (which doesn't end the block).
++          // tbc (0025): OpKill, OpTerminateInvocation or a demote (which doesn't end the block).
 +          branch_to_alpha_test_kill_merge = !EmitPixelKill(true);
          }
          alpha_test_kill_if.makeEndIf(branch_to_alpha_test_kill_merge);
        }
-@@ -770,9 +768,8 @@
-           } else {
-             // TODO(Triang3l): Use OpTerminateInvocation when SPIR-V 1.6 is
-             // targeted.
--            builder_->createNoResultOp(spv::OpKill);
--            // OpKill terminates the block.
--            alpha_to_coverage_kill_if.makeEndIf(false);
-+            // tbc (0027): OpKill, OpTerminateInvocation or a demote (which doesn't end the block).
-+            alpha_to_coverage_kill_if.makeEndIf(!EmitPixelKill(true));
-           }
-           if (output_fragment_sample_mask_ != spv::NoResult) {
-             id_vector_temp_.clear();
-@@ -3435,4 +3432,22 @@
+@@ -761,9 +759,8 @@
+               spv::SelectionControlDontFlattenMask, *builder_);
+           // TODO(Triang3l): Use OpTerminateInvocation when SPIR-V 1.6 is
+           // targeted.
+-          builder_->createNoResultOp(spv::OpKill);
+-          // OpKill terminates the block.
+-          alpha_to_coverage_kill_if.makeEndIf(false);
++          // tbc (0025): OpKill, OpTerminateInvocation or a demote (which doesn't end the block).
++          alpha_to_coverage_kill_if.makeEndIf(!EmitPixelKill(true));
+           id_vector_temp_.clear();
+           id_vector_temp_.push_back(const_int_0_);
+           builder_->createStore(
+@@ -3409,4 +3406,22 @@
    return builder_->createOp(spv::OpPhi, value_type, id_vector_temp_);
  }
  
 +
-+// tbc (0027)
++// tbc (0025)
 +bool SpirvShaderTranslator::EmitPixelKill(bool allow_demote) {
 +  if (allow_demote && features_.all_kills_demote && features_.demote_to_helper_invocation) {
 +    builder_->addExtension("SPV_EXT_demote_to_helper_invocation");
@@ -108,7 +109,7 @@ diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
      if (with_gpu_emulation) {
        XE_UI_VULKAN_FEATURE_2(features_1_3, shaderDemoteToHelperInvocation);
        XE_UI_VULKAN_FEATURE_2(features_1_3, dynamicRendering);
-+      XE_UI_VULKAN_FEATURE_2(features_1_3, shaderTerminateInvocation);  // tbc (0027)
++      XE_UI_VULKAN_FEATURE_2(features_1_3, shaderTerminateInvocation);  // tbc (0025)
      }
    } else {
      if (ext_1_3_KHR_dynamic_rendering) {

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.20 (2026-12-13)
+
+**The RTX 50 series graphics crash is fixed, and the launcher has a new layout.** Needs a reinstall (**Reinstall now** in the launcher): the SDK and renderer changed (bundle tbc29).
+
+### Graphics crashes
+- **RTX 50 crash fixed.** Pixel shaders that hide pixels now end them with `OpTerminateInvocation` instead of `OpKill` on RTX 50 cards (NVIDIA device IDs 0x2B00-0x2FFF), with demote still off there (0.3.18). An RTX 5070 Ti player who crashed in the Paris car chase every time finished the chase and the final mission with it (test build 0.3.19-test1). Other GPUs are unchanged.
+- How it was found: with demote off (0.3.18's RTX 50 path), an RTX 4080 SUPER reset the same way about 5 seconds into the car chase's police chase, 5 runs out of 5 (Aftermath: page fault at address 0 at the pixel shader's final return; validation clean). Ending killed pixels with `OpTerminateInvocation` instead played straight through. Not the cause, ruled out on the way: gl_SampleMask, an unbound colour target, frame rate, overlays. Reported to NVIDIA as bug 7238212.
+- **SDK patch `0025-terminate-invocation`**: turns on Vulkan 1.3's `shaderTerminateInvocation`; the translator emits `OpTerminateInvocation` (`Features::terminate_invocation`), or a demote for the alpha test and alpha to coverage too (`Features::all_kills_demote`), wherever it emitted `OpKill`. **Renderer patch `0044-kill-mode-switches`**: `BOTS_GFX_TERMINATE` (on by default on RTX 50) and `BOTS_GFX_DEMOTE_ALL=1`; the log says which (`gfx native: alpha test / alpha to coverage ...; kills end with ...`).
+- **Renderer patch `0043-crash-report-draw-targets`**: the crash report shows each unfinished draw's colour formats, write masks and depth format.
+
+### Launcher
+- The **Game files** tab is now **Game setup**; its Installation and Help buttons are laid out as the 007 launcher's (Install again... / Locate install... side by side). **Achievement pop-ups** moved there from Display.
+- Every on/off setting is a **Disabled / Enabled** selector (Close launcher when the game starts stays a switch).
+- **Credits** and **Saves** laid out as the 007 launcher's. Saves has a **Mission** column and **Restore saves...**: pick a backup and it replaces your saves (your current saves are backed up first; refused while the game runs).
+- New: **Screen** (which screen the game opens on, with two or more), **16:10** screen ratio (1280x800 for the Steam Deck, 1920x1200, 2560x1600; experimental: the game draws a 1152x720 picture), **Shadow resolution** (Original, 2x, 4x), **Black bars in in-game cutscenes**.
+- The window is a fixed size, tall enough for Game setup not to scroll; the tabs span the full width; the title bar keeps its colours.
+- Keyboard and mouse: Aim assist off works as in 0.3.19 (the reticle doesn't stick to targets). The test build's extra changes (no lock-on pan, no aiming camera turn) froze the crosshair behind cover and after Bourne Instinct, and were taken out.
+
+### Building
+- Repository and SDK work folder moved: the build scripts default to `I:\rgsdk\rexglue-src` (pass another folder as the first argument).
+- Patch tag tbc27; SDK bundle tbc29.
+
 ## 0.3.19 (2026-12-12)
 
 **Alt+Tab in Fullscreen no longer leaves a black or frozen picture.** Needs a reinstall (**Reinstall now** in the launcher): the SDK changed (bundle tbc27).

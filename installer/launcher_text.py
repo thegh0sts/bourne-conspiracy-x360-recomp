@@ -1284,6 +1284,12 @@ TEXT = {
         'La asistencia de puntería del juego, pensada para mando; desactivada por defecto con teclado y ratón.',
         'La mira assistita del gioco, pensata per il controller; disattivata per impostazione predefinita con tastiera e mouse.',
         'Помощь в прицеливании из игры, сделанная для геймпада; по умолчанию выключена с клавиатурой и мышью.'),
+    "The game's sticky aim, made for a controller: the reticle sticking to a target while you strafe. Off by default with keyboard and mouse.": (
+        'Das klebrige Zielen des Spiels, für Controller gemacht: Das Fadenkreuz bleibt beim Seitwärtsgehen an einem Ziel haften. Mit Tastatur und Maus standardmäßig aus.',
+        "La visée collante du jeu, conçue pour une manette : le réticule reste accroché à une cible pendant que vous vous déplacez latéralement. Désactivée par défaut avec clavier et souris.",
+        'El apuntado pegajoso del juego, pensado para mando: la retícula se queda pegada a un objetivo mientras te desplazas de lado. Desactivado por defecto con teclado y ratón.',
+        "La mira 'appiccicosa' del gioco, pensata per il controller: il reticolo resta agganciato a un bersaglio mentre ti sposti di lato. Disattivata di default con tastiera e mouse.",
+        'Липкий прицел игры, сделанный для геймпада: прицел держится на цели, пока вы двигаетесь вбок. По умолчанию выключен с клавиатурой и мышью.'),
     "The game's aim help, made for a controller: the reticle sticking to targets, the lock-on aim pulling towards them and the aiming camera turning to them. Off by default with keyboard and mouse.": (
         'Die Zielhilfe des Spiels, gemacht für den Controller: das Fadenkreuz, das an Zielen haftet, das Anvisieren, das zu ihnen zieht, und die Zielkamera, die sich zu ihnen dreht. Mit Tastatur und Maus standardmäßig aus.',
         "L'aide à la visée du jeu, conçue pour la manette : le réticule qui colle aux cibles, la visée verrouillée qui tire vers elles et la caméra de visée qui se tourne vers elles. Désactivée par défaut au clavier et à la souris.",

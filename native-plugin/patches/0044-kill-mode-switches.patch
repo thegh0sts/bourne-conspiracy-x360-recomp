@@ -1,15 +1,16 @@
 diff --git a/src/gfx/vk/shaders.cpp b/src/gfx/vk/shaders.cpp
 --- a/src/gfx/vk/shaders.cpp
 +++ b/src/gfx/vk/shaders.cpp
-@@ -81,6 +81,22 @@
-                                                   ? "through a zero sample mask at the end of the shader (BOTS_GFX_KILL_MASK=1)"
-                                                   : "by OpKill / demote (BOTS_GFX_KILL_MASK=1: through the sample mask)");
+@@ -60,6 +60,23 @@
+                                                         "RTX 50 / BOTS_GFX_DEMOTE=0)"
+                                               : "demote to helper invocations (BOTS_GFX_DEMOTE=0 defers them)");
    }
-+  // tbc (0046): kill instructions for the NVIDIA resets (SDK patch 0027). BOTS_GFX_TERMINATE: OpTerminateInvocation
++  // tbc (0044): kill instructions for the NVIDIA resets (SDK patch 0025). BOTS_GFX_TERMINATE: OpTerminateInvocation
 +  // instead of OpKill (needs Vulkan 1.3 shaderTerminateInvocation); on by default on RTX 50, with demote off (above).
 +  // On an RTX 4080 with demote off, OpKill reset the GPU ~5 s into the Paris car chase police chase in 5 runs of 5;
-+  // OpTerminateInvocation ran through it (13 Dec 2026). BOTS_GFX_DEMOTE_ALL=1: the alpha test and alpha to coverage
-+  // demote too, so demoting shaders have no OpKill (with demote only; a fallback to test on RTX 50).
++  // OpTerminateInvocation ran through it, and an RTX 5070 Ti player finished the chase and the game with it (13 Dec
++  // 2026). BOTS_GFX_DEMOTE_ALL=1: the alpha test and alpha to coverage demote too, so demoting shaders have no OpKill
++  // (with demote only).
 +  features.all_kills_demote = features.demote_to_helper_invocation && EnvFlag("BOTS_GFX_DEMOTE_ALL", false);
 +  features.terminate_invocation =
 +      device && device->properties().shaderTerminateInvocation && EnvFlag("BOTS_GFX_TERMINATE", blackwell);

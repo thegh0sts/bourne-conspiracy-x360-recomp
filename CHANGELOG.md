@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.3.20 (2026-12-14)
+## 0.4.0 (2026-12-14)
 
-**The RTX 50 series graphics crash is fixed, and the launcher has a new layout.** Needs a reinstall (**Reinstall now** in the launcher): the SDK and renderer changed (bundle tbc29).
+**The RTX 50 series graphics crash is fixed, the launcher has a new layout, and Discord shows what you're playing.** Needs a reinstall (**Reinstall now** in the launcher): the SDK and renderer changed (bundle tbc30). Was to be 0.3.20; numbered 0.4.0 for the new launcher.
 
 ### Graphics crashes
 - **RTX 50 crash fixed.** Pixel shaders that hide pixels now end them with `OpTerminateInvocation` instead of `OpKill` on RTX 50 cards (NVIDIA device IDs 0x2B00-0x2FFF), with demote still off there (0.3.18). An RTX 5070 Ti player who crashed in the Paris car chase every time finished the chase and the final mission with it (test build 0.3.19-test1). Other GPUs are unchanged.
@@ -19,9 +19,14 @@
 - Keyboard and mouse: Aim assist off works as in 0.3.19 (the reticle doesn't stick to targets). The test build's extra changes (no lock-on pan, no aiming camera turn) froze the crosshair behind cover and after Bourne Instinct, and were taken out.
 - 23 new launcher strings, in German, French, Spanish, Italian and Russian (AI-translated).
 
+### Discord
+- **Discord activity** (from the 007 port): while Discord is running, the player's profile shows the mission and its difficulty, in the game's language (the game's own rich presence strings; Russian from the Russian disc). Outside a mission it shows Menus. On by default; **Game setup > Discord activity** turns it off (`discord_presence`). Shown as the Discord application "The Bourne Conspiracy" (`discord_app_id`). Without Discord nothing changes; the game tries again every 15 seconds.
+- `src/discord_presence.cpp`: Discord's local RPC (named pipe on Windows, Unix socket on Linux), the activity sent when it changes and every minute. `src/discord_strings.h` is made by `tools/make_discord_strings.py` from the game's XLAST and string tables.
+- **SDK patch `0026-presence-contexts`**: the SDK keeps the contexts the game sets with XUserSetContext (`presence::Contexts`), as the 007 port's 0049 without its Xbox LIVE sessions.
+
 ### Building
 - Repository and SDK work folder moved: the build scripts default to `I:\rgsdk\rexglue-src` (pass another folder as the first argument).
-- Patch tag tbc27; SDK bundle tbc29.
+- Patch tag tbc28; SDK bundle tbc30.
 
 ## 0.3.19 (2026-12-12)
 

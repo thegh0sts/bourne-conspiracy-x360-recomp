@@ -147,7 +147,7 @@ Until the scripted scenes are reliable above 60 FPS, the smooth option is to kee
 ## Known issues
 
 - If something looks wrong, report it with a crash report (Game setup tab).
-- **NVIDIA RTX 50 series:** fixed in 0.3.20. Some players got a graphics driver reset (the game closed) at the same spot each time, such as the Paris car chase. 0.3.20 ends hidden pixels with a different GPU instruction on RTX 50 cards, and an RTX 5070 Ti player who crashed there every time finished the game with it. If it still crashes for you, turn on **Graphics crash checks** (Game setup tab), play to that spot, and send the crash report (**Game setup > Save crash report**).
+- **NVIDIA RTX 50 series:** fixed in 0.4.0. Some players got a graphics driver reset (the game closed) at the same spot each time, such as the Paris car chase. 0.4.0 ends hidden pixels with a different GPU instruction on RTX 50 cards, and an RTX 5070 Ti player who crashed there every time finished the game with it. If it still crashes for you, turn on **Graphics crash checks** (Game setup tab), play to that spot, and send the crash report (**Game setup > Save crash report**).
 - Above 30 FPS, a scripted moment can now and then stall, rarely at 60 (see above). Play that part at 30 if one does; for smoother motion, see [Smoother than 60: driver frame generation](#smoother-than-60-driver-frame-generation).
 - Keyboard and mouse is controller emulation underneath, with a fixed layout: see [Keyboard and mouse controls](docs/keyboard-and-mouse.md). With mouse look (on by default) the camera turns by as much as the mouse moves.
 

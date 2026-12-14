@@ -39,7 +39,7 @@ from tbc_installer import (ACCENT, APP_NAME, WARN, BG, DIM, EXE_NAME, FG, IS_WIN
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
                            write_shortcut)
 
-VERSION = "0.3.20"
+VERSION = "0.4.0"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -58,7 +58,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.3.20"
+GAME_VERSION = "0.4.0"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
@@ -479,6 +479,8 @@ DEFAULTS = {
     "vsync": True,
     "fps_counter": "Off",
     "achievement_popups": True,
+    # Discord Rich Presence (src/discord_presence.cpp; user, 14 Dec, from the 007 port: on by default).
+    "discord_presence": True,
     "vibration_strength": 100,
     "language": "English",
     "brightness": 100,
@@ -1468,6 +1470,7 @@ def game_cvars(s, screen=None) -> dict:
     c["show_fps"] = counter != "Off"
     c["show_fps_detail"] = counter.startswith("Detailed")
     c["achievement_popups"] = bool(s.get("achievement_popups", True))
+    c["discord_presence"] = bool(s.get("discord_presence", True))
     # Controller vibration: src/vibration.cpp scales the game's rumble; at 0 the runtime's own switch turns it
     # off as well (rexglue InputSystem zeroes every rumble at XamInputSetState).
     strength = int(s.get("vibration_strength", 100))
@@ -1595,6 +1598,7 @@ LAUNCHER_CVARS = {
     "fps": ("frame_rate",),
     "fps_counter": ("show_fps", "show_fps_detail"),
     "achievement_popups": ("achievement_popups",),
+    "discord_presence": ("discord_presence",),
     "vibration_strength": ("vibration", "vibration_strength"),
     "language": ("user_language",),
     "brightness": ("brightness",),
@@ -2698,6 +2702,8 @@ class SettingsView(tk.Frame):
                         "at the next Play.")
         self._buttons_in(row, [(tr("Use the launcher's settings"), self.use_launcher_settings)])
         self._toggle(page, "achievement_popups", "Achievement pop-ups")
+        self._toggle(page, "discord_presence", "Discord activity",
+                     "While Discord is running, your profile shows the mission you're playing and its difficulty.")
         self._section(page, "Help")
         row = self._row(page, "Logs", "If the game crashes or misbehaves: the logs show what happened, and a crash "
                                       "report gathers them into one file to send with a bug report.")

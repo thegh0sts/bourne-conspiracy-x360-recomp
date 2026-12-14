@@ -1,0 +1,84 @@
+From: thegh0sts
+Subject: Let the game read its own rich presence
+
+presence::Contexts (xgi_app.h) gives the contexts the title set with XUserSetContext (the last value per context
+ID; X_CONTEXT_PRESENCE 0x00008001 is the presence mode) and a serial that grows with each change, so a port can
+show the same presence elsewhere. The Bourne Conspiracy shows it on Discord (src/discord_presence.cpp). From the
+007 port's SDK patch 0049, without its Xbox LIVE sessions.
+
+diff --git a/include/rex/kernel/xam/apps/xgi_app.h b/include/rex/kernel/xam/apps/xgi_app.h
+--- a/include/rex/kernel/xam/apps/xgi_app.h
++++ b/include/rex/kernel/xam/apps/xgi_app.h
+@@ -13,6 +13,9 @@
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/xam/app_manager.h>
+ 
++#include <cstdint>
++#include <map>
++
+ namespace rex {
+ namespace kernel {
+ namespace xam {
+@@ -26,6 +29,15 @@
+                                 uint32_t buffer_length) override;
+ };
+ 
++// What the title tells Xbox LIVE the player is doing (rich presence): the contexts it set with XUserSetContext,
++// the last value per context ID (X_CONTEXT_PRESENCE 0x00008001 is the presence mode, the others its strings'
++// {cN} fields). serial grows with every change. For a port's own presence (Discord) to follow the game's.
++namespace presence {
++
++std::map<uint32_t, uint32_t> Contexts(uint64_t* serial = nullptr);
++
++}  // namespace presence
++
+ }  // namespace apps
+ }  // namespace xam
+ }  // namespace kernel
+diff --git a/src/kernel/xam/apps/xgi_app.cpp b/src/kernel/xam/apps/xgi_app.cpp
+--- a/src/kernel/xam/apps/xgi_app.cpp
++++ b/src/kernel/xam/apps/xgi_app.cpp
+@@ -13,6 +13,8 @@
+ #include <rex/logging.h>
+ #include <rex/thread.h>
+ 
++#include <mutex>
++
+ namespace rex {
+ namespace kernel {
+ namespace xam {
+@@ -23,6 +25,22 @@
+ 
+ XgiApp::XgiApp(KernelState* kernel_state) : App(kernel_state, 0xFB) {}
+ 
++namespace presence {
++
++namespace {
++std::mutex contexts_mutex;
++std::map<uint32_t, uint32_t> contexts;  // context ID -> value (XUserSetContext)
++uint64_t contexts_serial = 0;           // grows with every XUserSetContext
++}  // namespace
++
++std::map<uint32_t, uint32_t> Contexts(uint64_t* serial) {
++  std::lock_guard lock(contexts_mutex);
++  if (serial) *serial = contexts_serial;
++  return contexts;
++}
++
++}  // namespace presence
++
+ // http://mb.mirage.org/bugzilla/xliveless/main.c
+ 
+ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -42,6 +60,11 @@
+       uint32_t context_value = memory::load_and_swap<uint32_t>(buffer + 20);
+       REXKRNL_DEBUG("XGIUserSetContextEx({:08X}, {:08X}, {:08X})", user_index, context_id,
+                     context_value);
++      {
++        std::lock_guard lock(presence::contexts_mutex);
++        presence::contexts[context_id] = context_value;
++        ++presence::contexts_serial;
++      }
+       return X_E_SUCCESS;
+     }
+     case 0x000B0007: {

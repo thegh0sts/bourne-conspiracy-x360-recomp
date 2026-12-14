@@ -3106,3 +3106,15 @@ TEXT.update({
         'Senza bordi copre lo schermo e mantiene la risoluzione del desktop: si esce in fretta con Alt+Tab.',
         'Без рамки занимает весь экран и сохраняет разрешение рабочего стола: быстро переключаться по Alt+Tab.'),
 })
+
+# Discord activity (14 Dec 2026, from the 007 launcher).
+TEXT.update({
+    "Discord activity": ('Discord-Aktivität', 'Activité Discord', 'Actividad en Discord', 'Attività su Discord',
+                         'Активность в Discord'),
+    "While Discord is running, your profile shows the mission you're playing and its difficulty.": (
+        'Während Discord läuft, zeigt dein Profil die Mission, die du spielst, und ihren Schwierigkeitsgrad.',
+        'Tant que Discord est lancé, votre profil montre la mission en cours et sa difficulté.',
+        'Mientras Discord esté abierto, tu perfil muestra la misión que juegas y su dificultad.',
+        'Mentre Discord è aperto, il tuo profilo mostra la missione che stai giocando e la sua difficoltà.',
+        'Пока запущен Discord, в вашем профиле видно, какую миссию вы проходите и на какой сложности.'),
+})

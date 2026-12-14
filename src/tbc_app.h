@@ -19,6 +19,7 @@
 #include "audio_options.h"
 #include "crash_win.h"
 #include "debug_tools.h"
+#include "discord_presence.h"
 #include "display_refresh.h"
 #include "gpu_lost.h"
 #include "aftermath.h"
@@ -104,6 +105,8 @@ class TbcApp : public rex::ReXApp {
     // --dev_debug_runtime: log and stub code addresses with no function (debug_tools.h).
     tbc::debug::RunIfEnabled(PPCImageConfig.code_base, PPCImageConfig.code_size);
     tbc::achievements::ExportList(runtime());
+    // Discord Rich Presence: the mission and difficulty on the player's profile (discord_presence.cpp).
+    tbc::discord::Start();
     if (REXCVAR_GET(test_achievement_popups)) {
       std::thread([this] {
         // The game's achievements are known once its module has loaded: wait for them.

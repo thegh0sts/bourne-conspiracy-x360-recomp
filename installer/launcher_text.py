@@ -618,24 +618,6 @@ TEXT = {
         '30 (original)',
         '30 (originale)',
         '30 (оригинал)'),
-    '120 (experimental)': (
-        '120 (experimentell)',
-        '120 (expérimental)',
-        '120 (experimental)',
-        '120 (sperimentale)',
-        '120 (экспериментально)'),
-    '144 (experimental)': (
-        '144 (experimentell)',
-        '144 (expérimental)',
-        '144 (experimental)',
-        '144 (sperimentale)',
-        '144 (экспериментально)'),
-    'Unlimited (experimental)': (
-        'Unbegrenzt (experimentell)',
-        'Illimitée (expérimental)',
-        'Ilimitada (experimental)',
-        'Illimitata (sperimentale)',
-        'Без ограничения (экспериментально)'),
     'FPS counter': (
         'FPS-Anzeige',
         "Compteur d'IPS",
@@ -3096,7 +3078,6 @@ TEXT.update({
         'Die Einstellungen konnten nicht gespeichert werden: {error}', "Impossible d'enregistrer les paramètres : {error}",
         'No se pudieron guardar los ajustes: {error}', 'Impossibile salvare le impostazioni: {error}',
         'Не удалось сохранить настройки: {error}'),
-    "Unlimited": ('Unbegrenzt', 'Illimité', 'Ilimitado', 'Illimitato', 'Без ограничения'),
     "30 is the original.": ('30 ist das Original.', '30 est l’original.', '30 es el original.', '30 è l’originale.',
                             '30 — как в оригинале.'),
     "Borderless covers the screen and keeps your desktop's resolution: quick to Alt+Tab out of.": (

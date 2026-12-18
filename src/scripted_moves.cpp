@@ -1,4 +1,4 @@
-// tbc - scripted moves at any frame rate (--scripted_move_steps, on).
+// tbc - scripted moves at any frame rate (--scripted_move_steps, on); fights too (--fight_move_steps, off: parked).
 //
 // Kismet "Play Animation" actions (SeqAct_PlayAnimation; the controller's OnPlayAnimation event) move enemies
 // through scripted moves: the boat fight's jumps from the support ship in mission 2 (Support_Ship_Wave_2). The game
@@ -13,12 +13,47 @@
 // (from an OnPlayAnimation until kHoldSeconds after the last one), its physics runs in steps of at least 33 ms, as at
 // the original 30 FPS: a shorter frame's time is saved up for that pawn (its physics not run) and spent in the next
 // step that reaches 33 ms. Other pawns, and these after the move, are unchanged. As 007's traversal_fix.
+//
+// Fights (15 Dec 2026, player report at 180 FPS, seen by the user at 62: the player and the enemy jump a few metres
+// apart when one of them attacks): the same 33 ms steps for both fighters while they fight. Off by default since
+// 18 Dec: the steps stopped the jump, but Bourne still slid back from his opponent above 30 FPS (Russian build, at
+// ~300 and at 60, also with the steps off; not seen in English at 60), so fights are parked; the launcher offers 30
+// to 60 only. The fight system's own
+// events mark them (names from a --script_trace run in the Castel fight and the embassy, 15 Dec):
+//   BnPlayerFightingComponent / BnFightingComponent:AdvanceComboSequence   each attack of a combo (the component's
+//                                                                           Outer is its pawn)
+//   BnAiAnimController:OnFightStrafeAttachTree                             an enemy squares up to fight (Outer: pawn)
+//   BnPlayerPawn:OnFightStrafeAttachTree                                    the player does (the pawn itself)
+//   BnPlayerController:PlayerFighting.*, :Melee*, :StartBlock, :StopBlock   the player's fight input (Controller.Pawn)
+//   BnFsmAiController:OnPlayFightTakedown                                   a scripted fight takedown (Controller.Pawn)
+// The player's fight events mark the player for kFightHoldSeconds, and with them every enemy that squared up to
+// fight in the last kSquareUpSeconds (it may not attack before it's hit); an enemy's own attacks mark it. Squaring up
+// alone marks no one: enemies with guns do it too (first test, 15 Dec: gunfights went 30 FPS-choppy).
+//
+// Smoothing (--fight_move_smoothing, on): a pawn whose physics runs in 33 ms steps would move 30 times a second, and
+// the camera with the player (first test: "everything looks juddery"). So between steps the pawn is shown part way
+// from where the last step started to where it ended (Location and Rotation, one step behind), and put back exactly
+// where the step ended before the next one runs. If something else moves it a little meanwhile (the boat it stands
+// on, the fight system lining the player up), the move is carried over: the step's start and end shift with it, so
+// the step's progress isn't lost. A bigger move (more than kCarryUnits: a teleport) is kept as it is and smoothing
+// starts again from it; so is the controller turning the player. The moves go through the engine, so the mesh, the
+// collision and attached actors (the weapon) follow: UWorld::FarMoveActor (sub_82DF75C8, on GWorld at 8365F5E0) as
+// an attached move, and AActor::SetRotation (sub_82C908A8, as the script native Actor.SetRotation 829B1270 calls it).
+// Not AActor::SetLocation (sub_82C7B680, Actor.SetLocation 829B11C8): it calls FarMoveActor as a plain move, which
+// takes the pawn off its base (SetBase(None), virtual slot 116), so a pawn on a moving boat stayed behind every
+// frame (Russian test at ~300 FPS, 15 Dec: the boat fight's first wave never came across; Bourne slid back in the
+// embassy fight). FarMoveActor's "just teleported" flag (bit 0 of +120) is put back as it was. Writing Location
+// alone (second test, 15 Dec) changed nothing on screen. Location is +0xD8 (FarMoveActor writes +216..224;
+// performPhysics reads Location.Z at +224 and Velocity at +0xF0), Rotation +0xE4.
 
 #include "generated/default/tbc_pch.h"
 
 #include "scripted_moves.h"
 
+#include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 
@@ -31,13 +66,61 @@ REXCVAR_DEFINE_BOOL(scripted_move_steps, true, "Game",
                     "Scripted moves (Kismet Play Animation: the boat fight's jumps in mission 2) run their physics in "
                     "33 ms steps as at the original 30 FPS (off: the frame's own steps, which can throw an enemy off "
                     "the support ship above 30 FPS)");
+REXCVAR_DEFINE_BOOL(fight_move_smoothing, true, "Game",
+                    "Pawns in 33 ms physics steps (scripted moves, and fights with fight_move_steps) are drawn moving "
+                    "smoothly between steps (off: 30 moves a second)");
+REXCVAR_DEFINE_INT32(fight_move_trace, 0, "Debug",
+                     "Log this many lines of the stepped pawns' movement, a line per pawn per frame (0: none)");
+REXCVAR_DEFINE_BOOL(fight_move_steps, false, "Game",
+                    "Hand-to-hand fights run both fighters' physics in 33 ms steps as at the original 30 FPS (off, "
+                    "the default: the frame's own steps, which can throw the fighters apart above 30 FPS; parked, "
+                    "see scripted_moves.cpp)");
 
 REX_EXTERN(__imp__sub_82CBD298);  // APawn::performPhysics(DeltaSeconds)
+REX_EXTERN(sub_82DF75C8);          // UWorld::FarMoveActor(Actor, const FVector&, test, bNoCheck, bAttachedMove)
+REX_EXTERN(sub_82C908A8);          // AActor::SetRotation(FRotator)
 
 namespace {
 
-constexpr float kStepSeconds = 1.0f / 30.0f - 0.0005f;  // a 30 FPS frame passes straight through
+constexpr float kStepSeconds = 1.0f / 30.0f;  // the physics step, as at 30 FPS
+constexpr float kSlack = 0.0005f;              // a step runs this much early, so a 30 FPS frame passes straight through
 constexpr float kHoldSeconds = 4.0f;                    // after the last OnPlayAnimation
+constexpr float kFightHoldSeconds = 4.0f;               // after a fighter's last fight event
+constexpr float kSquareUpSeconds = 15.0f;               // an enemy that squared up this long ago joins the fight
+constexpr float kCarryUnits = 64.0f;  // a pawn moved less than this by something else between steps: carried over
+constexpr uint32_t kGWorld = 0x8365F5E0;  // GWorld (UWorld*), as AActor::SetLocation loads it
+
+// What an event means here, from its function's path name (cached per UFunction).
+enum class Kind : uint8_t {
+  kNone,
+  kPlayAnimation,  // Kismet Play Animation: the controller's pawn
+  kFightOuter,     // an attack, on a fighting component: its Outer (the pawn)
+  kFightSquareUp,  // an enemy squares up (its anim controller's Outer): noted, not marked
+  kPlayerSelf,     // the player squares up: the pawn itself
+  kPlayerPawnOf,   // the player's fight input, on the player controller: its Pawn
+  kFightPawnOf,    // a scripted fight takedown, on an AI controller: its Pawn
+};
+
+Kind Classify(const std::string& path) {
+  const size_t at = path.find_last_of(".:");
+  const std::string name = path.substr(at == std::string::npos ? 0 : at + 1);
+  if (name == "OnPlayAnimation") return Kind::kPlayAnimation;
+  auto has = [&](const char* s) { return path.find(s) != std::string::npos; };
+  if (name == "AdvanceComboSequence" && has("FightingComponent:")) return Kind::kFightOuter;
+  if (name == "OnFightStrafeAttachTree") {
+    if (has("BnPlayerPawn:")) return Kind::kPlayerSelf;
+    if (has("AnimController:")) return Kind::kFightSquareUp;
+    return Kind::kNone;
+  }
+  if (has("BnPlayerController:")) {
+    if (name.rfind("Melee", 0) == 0 || name == "StartBlock" || name == "StopBlock" ||
+        (has(":PlayerFighting.") && name == "Takedown"))
+      return Kind::kPlayerPawnOf;
+    return Kind::kNone;
+  }
+  if (name == "OnPlayFightTakedown") return Kind::kFightPawnOf;
+  return Kind::kNone;
+}
 
 uint32_t Load32(const uint8_t* base, uint32_t addr) {
   const uint8_t* p = base + addr;
@@ -46,39 +129,155 @@ uint32_t Load32(const uint8_t* base, uint32_t addr) {
 
 bool InHeap(uint32_t a) { return a >= 0x40000000 && a < 0x80000000 && !(a & 3); }
 
+struct Pose {
+  uint32_t w[6] = {};  // Location (3 floats) and Rotation (3 ints), as stored (big-endian words)
+  bool SameLocation(const Pose& o) const { return w[0] == o.w[0] && w[1] == o.w[1] && w[2] == o.w[2]; }
+  bool SameRotation(const Pose& o) const { return w[3] == o.w[3] && w[4] == o.w[4] && w[5] == o.w[5]; }
+};
+
 struct Move {
   uint32_t object_class = 0;
   float left = 0;     // seconds of the move still to run
   float pending = 0;  // seconds saved up, not yet run
+  bool smoothing = false;  // from, to, shown valid
+  bool turning = false;    // the rotation smoothed too (off while something else turns the pawn: the player)
+  Pose from, to, shown;    // the last step's start and end, and what was written since
 };
 
 // Game thread only (ProcessEvent and the pawns' physics both run on it).
 std::unordered_map<uint32_t, Move> g_moves;          // pawn ->
-std::unordered_map<uint32_t, bool> g_play_animation;  // UFunction -> is OnPlayAnimation
+std::unordered_map<uint32_t, Kind> g_kinds;  // UFunction ->
+std::unordered_map<uint32_t, float> g_squared_up;  // enemy pawn -> seconds since it squared up
 int g_logged = 0;
+int g_fight_logged = 0;
+uint32_t g_smooth_moves = 0, g_smooth_refused = 0, g_smooth_carried = 0;  // since the last report
+std::chrono::steady_clock::time_point g_report_at{};  // the last report
+int32_t g_traced = 0;                                    // fight_move_trace lines written
+
+float Float(uint32_t w) {
+  float f;
+  std::memcpy(&f, &w, 4);
+  return f;
+}
+
+void Store32(uint8_t* base, uint32_t addr, uint32_t v) {
+  uint8_t* p = base + addr;
+  p[0] = uint8_t(v >> 24), p[1] = uint8_t(v >> 16), p[2] = uint8_t(v >> 8), p[3] = uint8_t(v);
+}
+
+constexpr uint32_t kLocation = 0xD8;  // AActor::Location (3 floats), then Rotation (3 ints) at +0xE4
+constexpr uint32_t kFlags = 0x78;     // bit 0: set by FarMoveActor (just teleported)
+
+Pose ReadPose(const uint8_t* base, uint32_t addr) {
+  Pose p;
+  for (int i = 0; i < 6; ++i) p.w[i] = Load32(base, addr + 4 * i);
+  return p;
+}
+
+void WritePose(uint8_t* base, uint32_t addr, const Pose& p, bool rotation) {
+  for (int i = 0; i < (rotation ? 6 : 3); ++i) Store32(base, addr + 4 * i, p.w[i]);
+}
+
+// Moves the pawn to p through the engine (its mesh, collision and attached actors follow), the rotation too when
+// asked. Falls back to writing the fields when the engine refuses the move. Returns where the pawn now is.
+Pose MovePawn(const PPCContext& ctx, uint8_t* base, uint32_t pawn, const Pose& p, bool rotation) {
+  const uint32_t flags = Load32(base, pawn + kFlags);
+  PPCContext tmp = ctx;
+  tmp.r1.u32 = (ctx.r1.u32 - 0x800) & ~0xFu;  // below the caller's stack; FarMoveActor's frame goes below this
+  const uint32_t dest = tmp.r1.u32 + 0x40;     // the FVector it reads, between the two
+  for (int i = 0; i < 3; ++i) Store32(base, dest + 4 * i, p.w[i]);
+  tmp.r3.u64 = Load32(base, kGWorld);
+  tmp.r4.u64 = pawn;
+  tmp.r5.u64 = dest;
+  tmp.r6.u64 = 0;  // test
+  tmp.r7.u64 = 0;  // bNoCheck: the collision checks as SetLocation's
+  tmp.r8.u64 = 1;  // bAttachedMove: keeps the pawn on its base
+  if (InHeap(uint32_t(tmp.r3.u64))) sub_82DF75C8(tmp, base);
+  if (rotation) {
+    tmp = ctx;
+    tmp.r1.u32 = (ctx.r1.u32 - 0x800) & ~0xFu;
+    tmp.r3.u64 = pawn;
+    tmp.r4.u64 = uint64_t(p.w[3]) << 32 | p.w[4];
+    tmp.r5.u64 = uint64_t(p.w[5]) << 32;
+    sub_82C908A8(tmp, base);
+  }
+  Store32(base, pawn + kFlags, (Load32(base, pawn + kFlags) & ~1u) | (flags & 1u));
+  Pose now = ReadPose(base, pawn + kLocation);
+  ++g_smooth_moves;
+  if (!now.SameLocation(p) || (rotation && !now.SameRotation(p))) {  // refused (blocked): set the fields
+    ++g_smooth_refused;
+    WritePose(base, pawn + kLocation, p, rotation);
+    now = ReadPose(base, pawn + kLocation);
+  }
+  return now;
+}
+
+// From a to b by t (0-1): the floats straight, the rotation's ints the short way round (65536 a turn).
+Pose Lerp(const Pose& a, const Pose& b, float t) {
+  Pose p;
+  for (int i = 0; i < 3; ++i) {
+    float fa, fb;
+    std::memcpy(&fa, &a.w[i], 4);
+    std::memcpy(&fb, &b.w[i], 4);
+    const float f = fa + (fb - fa) * t;
+    std::memcpy(&p.w[i], &f, 4);
+  }
+  for (int i = 3; i < 6; ++i) {
+    const int32_t d = int16_t(uint16_t(b.w[i] - a.w[i]));  // -32768..32767: the short way round
+    p.w[i] = uint32_t(int32_t(a.w[i]) + int32_t(float(d) * t));
+  }
+  return p;
+}
+
+void Mark(uint8_t* base, uint32_t pawn, float seconds) {
+  Move& m = g_moves[pawn];
+  m.object_class = Load32(base, pawn + 0x30);
+  if (m.left < seconds) m.left = seconds;
+}
 
 }  // namespace
 
 namespace tbc::scripted {
 
 void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
-  if (!REXCVAR_GET(scripted_move_steps)) return;
+  const bool scripted = REXCVAR_GET(scripted_move_steps), fights = REXCVAR_GET(fight_move_steps);
+  if (!scripted && !fights) return;
   const uint32_t object = ctx.r3.u32, function = ctx.r4.u32;
   if (!InHeap(object) || !InHeap(function)) return;
-  auto it = g_play_animation.find(function);
-  if (it == g_play_animation.end()) {
-    const std::string name = tbc::prompts::ObjectPathName(ctx, base, function);
-    const size_t at = name.find_last_of(".:");
-    it = g_play_animation.emplace(function, name.compare(at == std::string::npos ? 0 : at + 1, std::string::npos,
-                                                         "OnPlayAnimation") == 0)
-             .first;
+  auto it = g_kinds.find(function);
+  if (it == g_kinds.end()) {
+    it = g_kinds.emplace(function, Classify(tbc::prompts::ObjectPathName(ctx, base, function))).first;
   }
-  if (!it->second) return;
+  const Kind kind = it->second;
+  if (kind == Kind::kNone) return;
+  if (kind != Kind::kPlayAnimation) {
+    if (!fights) return;
+    uint32_t pawn = object;
+    if (kind == Kind::kFightOuter || kind == Kind::kFightSquareUp) pawn = Load32(base, object + 0x28);  // Outer
+    if (kind == Kind::kPlayerPawnOf || kind == Kind::kFightPawnOf) pawn = Load32(base, object + 0x1B0);  // .Pawn
+    if (!InHeap(pawn)) return;
+    if (kind == Kind::kFightSquareUp) {
+      g_squared_up[pawn] = 0;
+      return;
+    }
+    auto mark = [&](uint32_t p) {
+      const bool fresh = g_moves.find(p) == g_moves.end();
+      Mark(base, p, kFightHoldSeconds);
+      if (fresh && g_fight_logged < 20) {
+        ++g_fight_logged;
+        REXLOG_INFO("scripted_moves: pawn {:08X} in a fight: its physics in 33 ms steps", p);
+      }
+    };
+    mark(pawn);
+    if (kind == Kind::kPlayerPawnOf || kind == Kind::kPlayerSelf) {
+      for (const auto& [enemy, since] : g_squared_up) mark(enemy);  // the enemies squared up to fight
+    }
+    return;
+  }
+  if (!scripted) return;
   const uint32_t pawn = Load32(base, object + 0x1B0);  // Controller.Pawn
   if (!InHeap(pawn)) return;
-  Move& m = g_moves[pawn];
-  m.object_class = Load32(base, pawn + 0x30);
-  m.left = kHoldSeconds;
+  Mark(base, pawn, kHoldSeconds);
   if (g_logged < 5) {
     ++g_logged;
     REXLOG_INFO("scripted_moves: pawn {:08X} in a scripted move: its physics in 33 ms steps for {:.0f} s", pawn,
@@ -89,11 +288,17 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
 }  // namespace tbc::scripted
 
 extern "C" REX_FUNC(sub_82CBD298) {
-  if (g_moves.empty() || !REXCVAR_GET(scripted_move_steps)) {
+  const uint32_t pawn = ctx.r3.u32;
+  const float dt = float(ctx.f1.f64);
+  // Enemies squared up to fight: forgotten after kSquareUpSeconds (time counted on their own physics calls).
+  if (!g_squared_up.empty()) {
+    auto s = g_squared_up.find(pawn);
+    if (s != g_squared_up.end() && (s->second += dt) > kSquareUpSeconds) g_squared_up.erase(s);
+  }
+  if (g_moves.empty()) {
     __imp__sub_82CBD298(ctx, base);
     return;
   }
-  const uint32_t pawn = ctx.r3.u32;
   const auto it = g_moves.find(pawn);
   if (it == g_moves.end()) {
     __imp__sub_82CBD298(ctx, base);
@@ -105,17 +310,120 @@ extern "C" REX_FUNC(sub_82CBD298) {
     __imp__sub_82CBD298(ctx, base);
     return;
   }
-  const float dt = float(ctx.f1.f64);
+  const bool smooth = REXCVAR_GET(fight_move_smoothing);
+  const uint32_t pose_at = pawn + kLocation;
+  // The engine calls below can run script events (touches), which can add pawns to g_moves: copy what's needed and
+  // look the pawn up again by address afterwards (references into the map stay valid; iterators may not).
+  char what = '-';    // for the trace: '-' nothing else moved it, 'c' carried over, 'd' smoothing dropped (far)
+  float moved = 0;    // how far something else moved it since it was shown
+  if (m.smoothing && smooth && !ReadPose(base, pose_at).SameLocation(m.shown)) {
+    // Moved by something else since it was shown: a little (its base, the fight lining it up) is carried over onto
+    // the step's start and end; a teleport is kept as it is.
+    const Pose now = ReadPose(base, pose_at);
+    float d[3], dd = 0;
+    for (int i = 0; i < 3; ++i) {
+      float a, b;
+      std::memcpy(&a, &now.w[i], 4);
+      std::memcpy(&b, &m.shown.w[i], 4);
+      d[i] = a - b;
+      dd += d[i] * d[i];
+    }
+    moved = std::sqrt(dd);
+    what = 'd';
+    if (dd == dd && dd < kCarryUnits * kCarryUnits) {
+      what = 'c';
+      for (Pose* q : {&m.from, &m.to, &m.shown}) {
+        for (int i = 0; i < 3; ++i) {
+          float f;
+          std::memcpy(&f, &q->w[i], 4);
+          f += d[i];
+          std::memcpy(&q->w[i], &f, 4);
+        }
+      }
+      std::memcpy(&m.shown.w[0], &now.w[0], 12);  // exactly where it is, so the check below passes
+      ++g_smooth_carried;
+    }
+  }
+  if (m.smoothing) {
+    const Pose now = ReadPose(base, pose_at);
+    if (!smooth || !now.SameLocation(m.shown)) {
+      m.smoothing = false;  // moved far by something else since (a teleport): keep that
+    } else {
+      if (m.turning && !now.SameRotation(m.shown)) m.turning = false;  // turned by something else: keep it
+      Pose to = m.to;
+      if (!m.turning) std::memcpy(&to.w[3], &now.w[3], 12);
+      MovePawn(ctx, base, pawn, to, m.turning);  // back where the last step really ended
+    }
+  }
   m.pending += dt;
   m.left -= dt;
   if (m.left <= 0) {  // the move is over: run what's saved up, then the frame's own steps again
-    ctx.f1.f64 = m.pending;
-    g_moves.erase(it);
-    __imp__sub_82CBD298(ctx, base);
+    if (m.pending > 0) {
+      ctx.f1.f64 = m.pending;
+      g_moves.erase(pawn);
+      __imp__sub_82CBD298(ctx, base);
+    } else {
+      g_moves.erase(pawn);
+    }
     return;
   }
-  if (m.pending < kStepSeconds) return;  // saved up: this pawn doesn't move this frame
-  ctx.f1.f64 = m.pending;
-  m.pending = 0;
-  __imp__sub_82CBD298(ctx, base);
+  // Steps of exactly 1/30 s (a frame of 62 FPS runs none, the next one, ...), up to 3 a frame after a long one.
+  const PPCContext entry = ctx;
+  int steps = 0;
+  Pose before{};
+  while (m.pending >= kStepSeconds - kSlack && steps < 3) {
+    before = ReadPose(base, pose_at);
+    ctx = entry;
+    ctx.f1.f64 = kStepSeconds;
+    __imp__sub_82CBD298(ctx, base);  // script events in it can add to g_moves: m (a reference) stays valid
+    m.pending -= kStepSeconds;
+    ++steps;
+  }
+  if (m.pending > kStepSeconds) m.pending = 0;  // far behind (a hitch): don't catch up
+  auto trace = [&](float t) {
+    const int32_t budget = REXCVAR_GET(fight_move_trace);
+    if (g_traced >= budget) return;
+    ++g_traced;
+    const Pose now = ReadPose(base, pose_at);
+    REXLOG_INFO("move_trace: {:08X} phys {} dt {:.2f} steps {} pending {:.1f} t {:.2f} loc {:.1f} {:.1f} {:.1f} "
+                "vel {:.0f} {:.0f} {:.0f} rot {} moved {:.1f} {}{}",
+                pawn, int(base[pawn + 0x5C]), dt * 1000.0f, steps, m.pending * 1000.0f, t, Float(now.w[0]),
+                Float(now.w[1]), Float(now.w[2]), Float(Load32(base, pawn + 0xF0)), Float(Load32(base, pawn + 0xF4)),
+                Float(Load32(base, pawn + 0xF8)), int32_t(now.w[4]) & 0xFFFF, moved, what,
+                m.smoothing ? (m.turning ? " smooth+turn" : " smooth") : "");
+  };
+  if (!smooth) {
+    trace(-1);
+    return;
+  }
+  if (steps) {
+    m.from = before;
+    m.to = ReadPose(base, pose_at);
+    m.turning = !m.smoothing || m.turning;  // a fresh start tries the rotation again
+    m.smoothing = true;
+  }
+  if (!m.smoothing) {
+    trace(-1);
+    return;
+  }
+  // Shown one step behind: the last step's start, on to its end as the next step's time comes.
+  const float t = m.pending <= 0 ? 0.0f : (m.pending >= kStepSeconds ? 1.0f : m.pending / kStepSeconds);
+  Pose shown = Lerp(m.from, m.to, t);
+  const Pose now = ReadPose(base, pose_at);
+  if (!m.turning) std::memcpy(&shown.w[3], &now.w[3], 12);  // the rotation as it is
+  m.shown = MovePawn(ctx, base, pawn, shown, m.turning);
+  trace(t);
+  // Now and then: how often the engine moved them, for the log.
+  {
+    const auto clock = std::chrono::steady_clock::now();
+    if (g_report_at.time_since_epoch().count() == 0) g_report_at = clock;
+    const float seconds = std::chrono::duration<float>(clock - g_report_at).count();
+    if (seconds >= 10.0f) {
+      REXLOG_INFO("scripted_moves: smoothing: {} moves in the last {:.0f} s, {} refused by the engine (set directly), "
+                  "{} carried over (moved a little by something else)",
+                  g_smooth_moves, seconds, g_smooth_refused, g_smooth_carried);
+      g_smooth_moves = g_smooth_refused = g_smooth_carried = 0;
+      g_report_at = clock;
+    }
+  }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+**The launcher's frame rates are now 30 to 60, and the boat fight's enemies move smoothly above 30 FPS.**
+
+### Launcher
+- **Frame rate: 30, 40, 50 or 60.** 120, 144 and Unlimited are gone: above 60, fights went wrong (fighters thrown apart, Bourne sliding back) and scripted moves needed one fix after another; those settings were always experimental. A saved 120, 144 or Unlimited becomes 60. The engine's own cap (MaxSmoothedFrameRate, 62) is no longer raised.
+
+### Scripted moves above 30 FPS
+- **The boat-fight fix (0.3.14) reworked:** enemies in scripted Play Animation moves (the boat fight's jumps in mission 2) run their physics in exact 1/30 s steps with the rest carried over. Before, each frame's time was saved up until it reached 33 ms, so at 62 FPS a step came only every third frame.
+- **Drawn smoothly between steps** (setting `fight_move_smoothing`, on): one step (33 ms) behind, moved through the engine (UWorld::FarMoveActor as an attached move, AActor::SetRotation) so the mesh, collision and weapon follow and the enemy stays on what it stands on. A small move by something else between steps (a moving boat) is carried over instead of costing the step's progress. Not through AActor::SetLocation: that takes the character off its base, and at ~300 FPS the boat fight's first wave then never came across (Russian test, 15 Dec).
+- **Fights:** the same steps for both fighters (setting `fight_move_steps`) are in, but **off**: they stop the fighters jumping apart above 30 FPS, but Bourne then slid back from his opponent on the Russian build (at ~300 and at 60). Still being worked on; at 30 fights are fine. Setting `fight_move_trace` (debug, off) logs the stepped characters' movement.
+- Russian edition: UWorld::FarMoveActor 82DF75C8 -> 82D2DCE0, GWorld 8365F5E0 -> 83639170, AActor::SetLocation 82C7B680 -> 82C04E38 and SetRotation 82C908A8 -> 82C1A070, by hand (editions/ru/manual.map).
+
 ## 0.4.0 (2026-12-14)
 
 **The RTX 50 series graphics crash is fixed, the launcher has a new layout, and Discord shows what you're playing.** Needs a reinstall (**Reinstall now** in the launcher): the SDK and renderer changed (bundle tbc30). Was to be 0.3.20; numbered 0.4.0 for the new launcher.

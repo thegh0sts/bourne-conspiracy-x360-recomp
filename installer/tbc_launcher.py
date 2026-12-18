@@ -257,16 +257,17 @@ ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERIN
 # interval and a host frame limiter. The limiter does the pacing because the launcher turns
 # the graphics plugin's guest vsync off (--vsync=false): with it on, the plugin sleeps on
 # every GPU wait, which cost a lot of frame rate (the Table Tennis PC port measured 30-48
-# FPS instead of 60). Above 60, the engine's own limiter (MaxSmoothedFrameRate, 62 by
-# default) is raised out of the way.
-FPS = ["30 (original)", "60", "120 (experimental)", "144 (experimental)", "Unlimited (experimental)"]
+# FPS instead of 60). The engine's own limiter (MaxSmoothedFrameRate, 62) stays: 30 to 60 only since 0.4.0 (15 Dec
+# 2026): above 60 (120, 144, Unlimited until then) fights went wrong (fighters thrown apart, Bourne sliding back)
+# and scripted moves needed fixes one after another; the game was made for 30.
+FPS = ["30 (original)", "40", "50", "60"]
 FPS_MODE = {  # label: (--frame_rate, MaxSmoothedFrameRate or None to keep the original 62)
     "30 (original)": (30, None),
+    "40": (40, None),
+    "50": (50, None),
     "60": (60, None),
-    "120 (experimental)": (120, "1000"),
-    "144 (experimental)": (144, "1000"),
-    "Unlimited (experimental)": (0, "1000"),
 }
+FPS_ABOVE_60 = ("120 (experimental)", "144 (experimental)", "Unlimited (experimental)")  # until 0.4.0: now 60
 # Logo movies played before the menu (BourneGame\Movies). An earlier "Skip intro logos"
 # option renamed them so the game couldn't find them, but that left the game stuck on the
 # first level's loading screen, so the option is gone. The launcher still renames them back
@@ -563,6 +564,8 @@ def load_settings():
     if s.get("fps_counter") not in FPS_COUNTER:  # 0.2.8 and earlier: a Show FPS counter checkbox
         s["fps_counter"] = "FPS" if s.get("show_fps") else "Off"
     s.pop("show_fps", None)
+    if s.get("fps") in FPS_ABOVE_60:  # 0.3.x's frame rates above 60: the highest there is now
+        s["fps"] = FPS[-1]
     if s.get("fps") not in FPS:  # labels from older launcher versions
         s["fps"] = DEFAULTS["fps"]
     s.pop("renderer", None)     # 0.3.6 and earlier: Native or Xenos; the native renderer is the only one now
@@ -2291,7 +2294,7 @@ CHOICE_LABELS = {
     "render_threads": {RENDER_THREADS[1]: "1"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "SMAA"},
-    "fps": {FPS[0]: "30", FPS[1]: "60", FPS[2]: "120", FPS[3]: "144", FPS[4]: "Unlimited"},
+    "fps": {FPS[0]: "30", FPS[1]: "40", FPS[2]: "50", FPS[3]: "60"},
     "fps_counter": {FPS_COUNTER[0]: "Off", FPS_COUNTER[1]: "FPS", FPS_COUNTER[2]: "Detailed"},
     "texture_filtering": {TEXTURE_FILTERING[0]: "Original", TEXTURE_FILTERING[1]: "4x", TEXTURE_FILTERING[2]: "8x",
                           TEXTURE_FILTERING[3]: "16x"},

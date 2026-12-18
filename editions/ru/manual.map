@@ -78,3 +78,20 @@
 # -0x76848 and -0x763F0), the same length (0x268), and its 154 instructions the same but for branch targets and the
 # address halves of its float constants.
 82CBD298 82C46AB0
+
+# src/scripted_moves.cpp: AActor::SetLocation (sub_82C7B680, calls UWorld::FarMoveActor) and AActor::SetRotation
+# (sub_82C908A8), added 15 Dec 2026 for the fight smoothing, after the last edition_map run. Found by hand: here
+# 82C04E38 and 82C1A070, function starts at the shift of the mapped neighbours (-0x76848 for 82C79EA8 / 82C7DCA4;
+# 82C1A070 is -0x76838), the same lengths (0x48, 0xB0), and their 17 and 43 instructions the same but for branch
+# targets and address halves (compared in the two builds' generated code).
+82C7B680 82C04E38
+82C908A8 82C1A070
+
+# src/scripted_moves.cpp: UWorld::FarMoveActor (sub_82DF75C8) and GWorld (8365F5E0), 15 Dec 2026: the smoothing moves
+# pawns through FarMoveActor as an attached move instead of AActor::SetLocation, which takes them off their base.
+# Read from AActor::SetLocation in both builds' generated code (82C7B680 / 82C04E38 above: "lis r11 / lwz r3,(r11)"
+# GWorld, then "bl" FarMoveActor): here 82D2DCE0 and 83639170. FarMoveActor's 244 instructions are the same but for
+# branch targets and address halves; GWorld is at the shift of the mapped data beside it (8365CE38 -> 836369C8,
+# -0x26470).
+82DF75C8 82D2DCE0
+8365F5E0 83639170

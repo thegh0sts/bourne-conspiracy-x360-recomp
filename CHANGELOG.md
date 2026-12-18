@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2026-12-19)
 
 **Bourne no longer slides back from his opponent in fights above 30 FPS, new frame rates 40 and 50, and the boat fight's enemies move smoothly above 30 FPS.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (`src/scripted_moves.cpp`); the SDK bundle is unchanged (tbc30).
 

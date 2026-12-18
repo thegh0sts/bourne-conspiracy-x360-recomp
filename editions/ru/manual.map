@@ -95,3 +95,10 @@
 # -0x26470).
 82DF75C8 82D2DCE0
 8365F5E0 83639170
+
+# src/scripted_moves.cpp: UWorld::MoveActor (sub_82DE9350) and AActor::Move (sub_82C903B0), 18 Dec 2026, hooked for
+# fight_move_trace's watch. MoveActor from AActor::SetRotation's "bl" in both builds' generated code (82C908A8 /
+# 82C1A070 above): here 82D1FA68, its 1065 instructions the same but for branch targets and address halves. Move from
+# the Russian trace (fight-ru6.log, 15 Dec: MoveActor called from 82C19C08 in 82C19B78): its 40 instructions the same.
+82DE9350 82D1FA68
+82C903B0 82C19B78

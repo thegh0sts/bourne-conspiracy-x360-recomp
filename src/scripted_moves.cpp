@@ -53,9 +53,16 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <unordered_map>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -77,7 +84,9 @@ REXCVAR_DEFINE_BOOL(fight_move_steps, false, "Game",
                     "see scripted_moves.cpp)");
 
 REX_EXTERN(__imp__sub_82CBD298);  // APawn::performPhysics(DeltaSeconds)
-REX_EXTERN(sub_82DF75C8);          // UWorld::FarMoveActor(Actor, const FVector&, test, bNoCheck, bAttachedMove)
+REX_EXTERN(__imp__sub_82DF75C8);   // UWorld::FarMoveActor(Actor, const FVector&, test, bNoCheck, bAttachedMove)
+REX_EXTERN(__imp__sub_82DE9350);   // UWorld::MoveActor(Actor, const FVector& Delta, const FRotator&, flags, Hit)
+REX_EXTERN(__imp__sub_82C903B0);   // AActor::Move(FVector Delta): MoveActor with the actor's own rotation
 REX_EXTERN(sub_82C908A8);          // AActor::SetRotation(FRotator)
 
 namespace {
@@ -146,6 +155,7 @@ struct Move {
 
 // Game thread only (ProcessEvent and the pawns' physics both run on it).
 std::unordered_map<uint32_t, Move> g_moves;          // pawn ->
+std::unordered_map<uint32_t, std::string> g_names;  // UFunction -> name, for fight_move_trace's event lines
 std::unordered_map<uint32_t, Kind> g_kinds;  // UFunction ->
 std::unordered_map<uint32_t, float> g_squared_up;  // enemy pawn -> seconds since it squared up
 int g_logged = 0;
@@ -153,6 +163,40 @@ int g_fight_logged = 0;
 uint32_t g_smooth_moves = 0, g_smooth_refused = 0, g_smooth_carried = 0;  // since the last report
 std::chrono::steady_clock::time_point g_report_at{};  // the last report
 int32_t g_traced = 0;                                    // fight_move_trace lines written
+
+// fight_move_trace's watch (18 Dec): the pawns the fight events name, with or without fight_move_steps, and what moves
+// them. Per pawn: game time left, and since the last summary: physics movement, its biggest single call, and the
+// movement by other callers (AActor::Move / UWorld::MoveActor / FarMoveActor outside its physics), by caller.
+struct Watch {
+  float left = 0, since = 0, phys = 0, phys_max = 0, ext = 0;
+  uint32_t object_class = 0, frames = 0, phys_calls = 0;
+  std::map<uint32_t, float> by_caller;  // the moving function's caller's caller (lr2) -> distance
+  // Frame by frame for a while after a big move or the start of the watch: the pawn's Location and where its mesh
+  // is (up to three float triples in its SkeletalMeshComponent near the Location, found once).
+  float frames_left = 3.0f;
+  bool mesh_looked = false;
+  uint32_t mesh = 0;
+  int triple_at[3] = {-1, -1, -1};
+};
+std::unordered_map<uint32_t, Watch> g_watch;
+int g_in_phys = 0;     // inside a pawn's performPhysics (ours or the engine's)
+bool g_in_move = false;  // inside AActor::Move (its MoveActor isn't counted twice)
+constexpr uint32_t kImageLo = 0x8200u << 16, kImageHi = 0x8400u << 16;  // the game's image (vtables)
+
+// Whether guest memory at a can be read: a field that only looks like a heap address can point at a page that isn't
+// there, and reading it crashed the game (18 Dec). Asks Windows about the host page.
+bool Readable(uint8_t* base, uint32_t a, uint32_t size) {
+#ifdef _WIN32
+  MEMORY_BASIC_INFORMATION info{};
+  if (!VirtualQuery(base + a, &info, sizeof info)) return false;
+  if (info.State != MEM_COMMIT || (info.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+  return reinterpret_cast<uint8_t*>(info.BaseAddress) + info.RegionSize >= base + a + size;
+#else
+  (void)base, (void)a, (void)size;
+  return true;
+#endif
+}
+constexpr float kWatchSeconds = 6.0f, kWatchReport = 0.5f, kBigMove = 25.0f, kFramesAfterBig = 0.6f;
 
 float Float(uint32_t w) {
   float f;
@@ -192,7 +236,7 @@ Pose MovePawn(const PPCContext& ctx, uint8_t* base, uint32_t pawn, const Pose& p
   tmp.r6.u64 = 0;  // test
   tmp.r7.u64 = 0;  // bNoCheck: the collision checks as SetLocation's
   tmp.r8.u64 = 1;  // bAttachedMove: keeps the pawn on its base
-  if (InHeap(uint32_t(tmp.r3.u64))) sub_82DF75C8(tmp, base);
+  if (InHeap(uint32_t(tmp.r3.u64))) __imp__sub_82DF75C8(tmp, base);
   if (rotation) {
     tmp = ctx;
     tmp.r1.u32 = (ctx.r1.u32 - 0x800) & ~0xFu;
@@ -241,17 +285,35 @@ namespace tbc::scripted {
 
 void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
   const bool scripted = REXCVAR_GET(scripted_move_steps), fights = REXCVAR_GET(fight_move_steps);
-  if (!scripted && !fights) return;
+  const bool watch = REXCVAR_GET(fight_move_trace) > g_traced;
+  if (!scripted && !fights && !watch) return;
   const uint32_t object = ctx.r3.u32, function = ctx.r4.u32;
   if (!InHeap(object) || !InHeap(function)) return;
   auto it = g_kinds.find(function);
   if (it == g_kinds.end()) {
-    it = g_kinds.emplace(function, Classify(tbc::prompts::ObjectPathName(ctx, base, function))).first;
+    const std::string name = tbc::prompts::ObjectPathName(ctx, base, function);
+    if (watch) g_names[function] = name;
+    it = g_kinds.emplace(function, Classify(name)).first;
+  }
+  // fight_move_trace: the script events on a watched pawn, its controller (.Pawn +0x1B0) or its components (Outer)
+  // while its frames are logged.
+  if (watch && !g_watch.empty()) {
+    const uint32_t outer = Readable(base, object + 0x28, 4) ? Load32(base, object + 0x28) : 0;
+    const uint32_t owned = Readable(base, object + 0x1B0, 4) ? Load32(base, object + 0x1B0) : 0;
+    for (const uint32_t p : {object, outer, owned}) {
+      const auto w = g_watch.find(p);
+      if (w == g_watch.end() || w->second.frames_left <= 0) continue;
+      const auto n = g_names.find(function);
+      ++g_traced;
+      REXLOG_INFO("move_event: {:08X} {}{}", p, n == g_names.end() ? std::string("?") : n->second,
+                  p == object ? "" : (p == outer ? " (component)" : " (controller)"));
+      break;
+    }
   }
   const Kind kind = it->second;
   if (kind == Kind::kNone) return;
   if (kind != Kind::kPlayAnimation) {
-    if (!fights) return;
+    if (!fights && !watch) return;
     uint32_t pawn = object;
     if (kind == Kind::kFightOuter || kind == Kind::kFightSquareUp) pawn = Load32(base, object + 0x28);  // Outer
     if (kind == Kind::kPlayerPawnOf || kind == Kind::kFightPawnOf) pawn = Load32(base, object + 0x1B0);  // .Pawn
@@ -261,6 +323,13 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
       return;
     }
     auto mark = [&](uint32_t p) {
+      if (watch) {
+        Watch& w = g_watch[p];
+        if (w.object_class == 0) REXLOG_INFO("move_watch: watching pawn {:08X}", p);
+        w.object_class = Load32(base, p + 0x30);
+        w.left = kWatchSeconds;
+      }
+      if (!fights) return;
       const bool fresh = g_moves.find(p) == g_moves.end();
       Mark(base, p, kFightHoldSeconds);
       if (fresh && g_fight_logged < 20) {
@@ -276,6 +345,12 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
   }
   if (!scripted) return;
   const uint32_t pawn = Load32(base, object + 0x1B0);  // Controller.Pawn
+  if (watch && InHeap(pawn)) {
+    Watch& w = g_watch[pawn];
+    if (w.object_class == 0) REXLOG_INFO("move_watch: watching pawn {:08X} (scripted move)", pawn);
+    w.object_class = Load32(base, pawn + 0x30);
+    w.left = kWatchSeconds;
+  }
   if (!InHeap(pawn)) return;
   Mark(base, pawn, kHoldSeconds);
   if (g_logged < 5) {
@@ -287,7 +362,8 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace tbc::scripted
 
-extern "C" REX_FUNC(sub_82CBD298) {
+namespace {
+void Physics(PPCContext& ctx, uint8_t* base) {
   const uint32_t pawn = ctx.r3.u32;
   const float dt = float(ctx.f1.f64);
   // Enemies squared up to fight: forgotten after kSquareUpSeconds (time counted on their own physics calls).
@@ -426,4 +502,191 @@ extern "C" REX_FUNC(sub_82CBD298) {
       g_report_at = clock;
     }
   }
+}
+}  // namespace
+
+// fight_move_trace's watch: performPhysics with the watched pawns' movement measured around it.
+extern "C" REX_FUNC(sub_82CBD298) {
+  const uint32_t pawn = ctx.r3.u32;
+  Watch* w = nullptr;
+  if (!g_watch.empty()) {
+    const auto it = g_watch.find(pawn);
+    if (it != g_watch.end()) {
+      if (Load32(base, pawn + 0x30) != it->second.object_class || it->second.left <= 0) {
+        g_watch.erase(it);
+      } else {
+        w = &it->second;
+      }
+    }
+  }
+  if (!w) {
+    ++g_in_phys;
+    Physics(ctx, base);
+    --g_in_phys;
+    return;
+  }
+  const float dt = float(ctx.f1.f64);
+  const Pose before = ReadPose(base, pawn + kLocation);
+  const float vx = Float(Load32(base, pawn + 0xF0)), vy = Float(Load32(base, pawn + 0xF4));
+  const int phys = base[pawn + 0x5C];
+  ++g_in_phys;
+  Physics(ctx, base);
+  --g_in_phys;
+  // g_watch may have grown in it (script events): look the pawn up again.
+  const auto it = g_watch.find(pawn);
+  if (it == g_watch.end()) return;
+  Watch& v = it->second;
+  const Pose after = ReadPose(base, pawn + kLocation);
+  const float dx = Float(after.w[0]) - Float(before.w[0]), dy = Float(after.w[1]) - Float(before.w[1]),
+              dz = Float(after.w[2]) - Float(before.w[2]);
+  const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+  v.left -= dt;
+  v.since += dt;
+  ++v.frames;
+  v.phys += d;
+  if (d > v.phys_max) v.phys_max = d;
+  if (d > 0) ++v.phys_calls;
+  if (d > kBigMove) v.frames_left = kFramesAfterBig;
+  if (d > kBigMove && g_traced < REXCVAR_GET(fight_move_trace)) {
+    ++g_traced;
+    REXLOG_INFO("move_watch: {:08X} BIG physics move {:.1f} ({:.1f} {:.1f} {:.1f}) in dt {:.2f} ms, phys {} -> {}, "
+                "vel {:.0f} {:.0f} -> {:.0f} {:.0f}",
+                pawn, d, dx, dy, dz, dt * 1000.0f, phys, int(base[pawn + 0x5C]), vx, vy,
+                Float(Load32(base, pawn + 0xF0)), Float(Load32(base, pawn + 0xF4)));
+  }
+  if (v.frames_left > 0 && g_traced < REXCVAR_GET(fight_move_trace)) {
+    v.frames_left -= dt;
+    if (!v.mesh_looked) {  // the pawn's SkeletalMeshComponent (by its class's name), and triples near the Location
+      v.mesh_looked = true;
+      for (uint32_t off = 0x100; off < 0x800 && !v.mesh; off += 4) {
+        // Only real UObjects get their class's name asked (asking the game for a non-object's name crashed it,
+        // 18 Dec): a vtable in the image, a class whose class's class is itself (UClass's class is UClass).
+        const uint32_t c = Load32(base, pawn + off);
+        if (!InHeap(c) || !Readable(base, c, 0x620)) continue;
+        const uint32_t vt = Load32(base, c), cls_obj = Load32(base, c + 0x30);
+        if (vt < kImageLo || vt >= kImageHi || !InHeap(cls_obj) || !Readable(base, cls_obj, 0x40)) continue;
+        const uint32_t meta = Load32(base, cls_obj + 0x30);
+        if (!InHeap(meta) || !Readable(base, meta, 0x40) || Load32(base, meta + 0x30) != meta) continue;
+        const uint32_t cvt = Load32(base, cls_obj);
+        if (cvt < kImageLo || cvt >= kImageHi) continue;
+        // On a copy of the context, below the caller's stack: asking runs game code, and performPhysics' caller
+        // carries on with ctx after this returns (with ctx itself, it crashed in the frame after, 18 Dec).
+        PPCContext tmp = ctx;
+        tmp.r1.u32 = (ctx.r1.u32 - 0x800) & ~0xFu;
+        const std::string cls = tbc::prompts::ObjectPathName(tmp, base, cls_obj);
+        if (cls.find("SkeletalMeshComponent") != std::string::npos) {
+          v.mesh = c;
+          REXLOG_INFO("move_watch: {:08X} mesh {:08X} at +{:X} ({})", pawn, c, off, cls);
+        }
+      }
+      if (v.mesh) {
+        std::string found;
+        int n = 0;
+        for (uint32_t off = 0x40; off < 0x600 && n < 3; off += 4) {
+          bool close = true, zero = true;
+          for (int i = 0; i < 3; ++i) {
+            const float f = Float(Load32(base, v.mesh + off + 4 * i)), l = Float(after.w[i]);
+            if (!(std::fabs(f - l) < 300.0f)) close = false;
+            if (f != 0) zero = false;
+          }
+          if (close && !zero) {
+            v.triple_at[n++] = int(off);
+            found += " +" + std::to_string(off);
+            off += 8;
+          }
+        }
+        REXLOG_INFO("move_watch: {:08X} mesh triples near the Location at{}", pawn, found);
+      }
+    }
+    ++g_traced;
+    std::string mesh;
+    for (int k = 0; k < 3 && v.mesh; ++k) {
+      if (v.triple_at[k] < 0) continue;
+      char part[64];
+      const uint32_t a = v.mesh + uint32_t(v.triple_at[k]);
+      std::snprintf(part, sizeof part, " | m%d %.1f %.1f %.1f", k, Float(Load32(base, a)), Float(Load32(base, a + 4)),
+                    Float(Load32(base, a + 8)));
+      mesh += part;
+    }
+    REXLOG_INFO("move_frame: {:08X} dt {:.2f} phys {:.1f} loc {:.1f} {:.1f} {:.1f} vel {:.0f} {:.0f} acc {:.0f} {:.0f}{}",
+                pawn, dt * 1000.0f, d, Float(after.w[0]), Float(after.w[1]), Float(after.w[2]),
+                Float(Load32(base, pawn + 0xF0)), Float(Load32(base, pawn + 0xF4)), Float(Load32(base, pawn + 0xFC)),
+                Float(Load32(base, pawn + 0x100)), mesh);
+  }
+  if (v.since >= kWatchReport && g_traced < REXCVAR_GET(fight_move_trace)) {
+    ++g_traced;
+    std::string callers;
+    for (const auto& [lr, dist] : v.by_caller) {
+      char part[32];
+      std::snprintf(part, sizeof part, " %08X:%.1f", lr, dist);
+      callers += part;
+    }
+    REXLOG_INFO("move_watch: {:08X} {:.2f} s, {} frames: physics {:.1f} in {} calls (max {:.1f}), others {:.1f}{} "
+                "| loc {:.0f} {:.0f} vel {:.0f} {:.0f} phys {}",
+                pawn, v.since, v.frames, v.phys, v.phys_calls, v.phys_max, v.ext, callers, Float(after.w[0]),
+                Float(after.w[1]), Float(Load32(base, pawn + 0xF0)), Float(Load32(base, pawn + 0xF4)),
+                int(base[pawn + 0x5C]));
+    v.since = v.phys = v.phys_max = v.ext = 0;
+    v.frames = v.phys_calls = 0;
+    v.by_caller.clear();
+  }
+}
+
+// fight_move_trace's watch: the other movers. A watched pawn moved by AActor::Move (sub_82C903B0), UWorld::MoveActor
+// (sub_82DE9350) or UWorld::FarMoveActor (sub_82DF75C8) outside its physics: the distance, added up per caller (the
+// moving function's caller's caller, the saved LR up the guest stack's back chain); a big one logged at once.
+namespace {
+void WatchMover(PPCContext& ctx, uint8_t* base, uint32_t actor, const char* how,
+                void (*call)(PPCContext&, uint8_t*)) {
+  Watch* w = nullptr;
+  if (!g_watch.empty() && !g_in_phys && InHeap(actor)) {
+    const auto it = g_watch.find(actor);
+    if (it != g_watch.end()) w = &it->second;
+  }
+  if (!w) {
+    call(ctx, base);
+    return;
+  }
+  const uint32_t lr1 = uint32_t(ctx.lr), sp = ctx.r1.u32;
+  const uint32_t sp2 = InHeap(sp) ? Load32(base, sp) : 0;
+  const uint32_t lr2 = InHeap(sp2) ? Load32(base, sp2 - 8) : 0;
+  const Pose before = ReadPose(base, actor + kLocation);
+  call(ctx, base);
+  const auto it = g_watch.find(actor);
+  if (it == g_watch.end()) return;
+  const Pose after = ReadPose(base, actor + kLocation);
+  const float dx = Float(after.w[0]) - Float(before.w[0]), dy = Float(after.w[1]) - Float(before.w[1]),
+              dz = Float(after.w[2]) - Float(before.w[2]);
+  const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+  if (d <= 0) return;
+  it->second.ext += d;
+  it->second.by_caller[lr1] += d;
+  if (d > kBigMove) it->second.frames_left = kFramesAfterBig;
+  if (d > kBigMove && g_traced < REXCVAR_GET(fight_move_trace)) {
+    ++g_traced;
+    REXLOG_INFO("move_watch: {:08X} BIG move {:.1f} ({:.1f} {:.1f} {:.1f}) by {} from {:08X} < {:08X}", actor, d, dx,
+                dy, dz, how, lr1, lr2);
+  }
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_82C903B0) {
+  const bool was = g_in_move;
+  g_in_move = true;
+  WatchMover(ctx, base, ctx.r3.u32, "Move", __imp__sub_82C903B0);
+  g_in_move = was;
+}
+extern "C" REX_FUNC(sub_82DE9350) {
+  if (g_in_move) {
+    __imp__sub_82DE9350(ctx, base);
+    return;
+  }
+  WatchMover(ctx, base, ctx.r4.u32, "MoveActor", __imp__sub_82DE9350);
+}
+extern "C" REX_FUNC(sub_82DF75C8) {
+  if (g_in_move) {
+    __imp__sub_82DF75C8(ctx, base);
+    return;
+  }
+  WatchMover(ctx, base, ctx.r4.u32, "FarMoveActor", __imp__sub_82DF75C8);
 }

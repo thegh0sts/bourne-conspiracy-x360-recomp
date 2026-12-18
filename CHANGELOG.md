@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (2026-12-18)
+## 0.4.1 (unreleased)
 
 **New frame rates 40 and 50, a clearer warning about the experimental ones above 60, and the boat fight's enemies move smoothly above 30 FPS.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (`src/scripted_moves.cpp`); the SDK bundle is unchanged (tbc30).
 
@@ -10,7 +10,8 @@
 ### Scripted moves above 30 FPS
 - **The boat-fight fix (0.3.14) reworked:** enemies in scripted Play Animation moves (the boat fight's jumps in mission 2) run their physics in exact 1/30 s steps with the rest carried over. Before, each frame's time was saved up until it reached 33 ms, so at 62 FPS a step came only every third frame.
 - **Drawn smoothly between steps** (setting `fight_move_smoothing`, on): one step (33 ms) behind, moved through the engine (UWorld::FarMoveActor as an attached move, AActor::SetRotation) so the mesh, collision and weapon follow and the enemy stays on what it stands on. A small move by something else between steps (a moving boat) is carried over instead of costing the step's progress. Not through AActor::SetLocation: that takes the character off its base, and at ~300 FPS the boat fight's first wave then never came across (Russian test, 15 Dec).
-- **Fights:** the same steps for both fighters (setting `fight_move_steps`) are in, but **off**. At 60, fights are fine with them on or off, in both editions (tested 18 Dec: no fighters thrown apart, no sliding). Above 60 (experimental) fighters can still be thrown apart or slide, and the steps didn't cure that: at ~300 FPS Bourne slid back from his opponent with them on. Setting `fight_move_trace` (debug, off) logs the stepped characters' movement.
+- **Fights:** the same steps for both fighters (setting `fight_move_steps`) are in, but **off**: they don't cure the slide. Above 60 (experimental), and a little at 60, Bourne can slide back from his opponent at the start of a fight: the fight's line-up routine (it keeps the fighters at a set distance) pushes him more the higher the frame rate (per half second early in the lone-marine fight: up to 67 units at 30 FPS, 73 at 60, 166 at 144). Still being worked on.
+- **Setting `fight_move_trace`** (debug, 0 = off): logs the fighters' movement for that work: half-second summaries of what moved each fighter (its physics, and AActor::Move / UWorld::MoveActor / FarMoveActor by caller), single moves over 25 units, frame-by-frame lines after a fight starts or a big move, and the fighters' script events. Russian edition: MoveActor 82DE9350 -> 82D1FA68 and AActor::Move 82C903B0 -> 82C19B78 mapped by hand.
 - Russian edition: UWorld::FarMoveActor 82DF75C8 -> 82D2DCE0, GWorld 8365F5E0 -> 83639170, AActor::SetLocation 82C7B680 -> 82C04E38 and SetRotation 82C908A8 -> 82C1A070, by hand (editions/ru/manual.map).
 
 ## 0.4.0 (2026-12-14)

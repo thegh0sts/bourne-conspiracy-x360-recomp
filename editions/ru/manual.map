@@ -102,3 +102,10 @@
 # the Russian trace (fight-ru6.log, 15 Dec: MoveActor called from 82C19C08 in 82C19B78): its 40 instructions the same.
 82DE9350 82D1FA68
 82C903B0 82C19B78
+
+# src/scripted_moves.cpp: the fight's line-up (sub_826A2128) and its caller (sub_826B0408), 19 Dec 2026, for
+# fight_lineup_rate. Found from the Russian trace (fight-ru6.log, 15 Dec: AActor::Move called from 8263F230 in 8263F0C0,
+# called from 8264D650 in 8264D3A0) and compared in both builds' generated code: 8263F0C0 and 8264D3A0, their 95 and
+# 174 instructions the same but for branch targets and address halves.
+826A2128 8263F0C0
+826B0408 8264D3A0

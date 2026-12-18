@@ -258,8 +258,8 @@ ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERIN
 # the graphics plugin's guest vsync off (--vsync=false): with it on, the plugin sleeps on
 # every GPU wait, which cost a lot of frame rate (the Table Tennis PC port measured 30-48
 # FPS instead of 60). Above 60, the engine's own limiter (MaxSmoothedFrameRate, 62 by
-# default) is raised out of the way. Above 60 is experimental: fights can go wrong there (fighters thrown apart,
-# Bourne sliding back; Dec 2026), which the descriptions say. 40 and 50 since 0.4.1.
+# default) is raised out of the way. Above 60 is experimental, which the descriptions say (fighters thrown apart and
+# Bourne sliding back there in Dec 2026 came from the boat fix's steps, fixed in 0.4.1). 40 and 50 since 0.4.1.
 FPS = ["30 (original)", "40", "50", "60", "120 (experimental)", "144 (experimental)", "Unlimited (experimental)"]
 FPS_MODE = {  # label: (--frame_rate, MaxSmoothedFrameRate or None to keep the original 62)
     "30 (original)": (30, None),
@@ -2776,8 +2776,8 @@ class SettingsView(tk.Frame):
         # generation on top of 60 is the smooth option.
         self._choice(page, "fps", "Frame rate", FPS,
                      desc="30 is the original. Above 30, a scripted scene can now and then stall, rarely at 60. Above "
-                          "60 is experimental: fighters can also be thrown apart or slide. If something goes wrong, "
-                          "play that part at 30. For smoother motion, keep 60 and turn on your graphics driver's frame "
+                          "60 is experimental: a fight may also misbehave. If something goes wrong, play that part "
+                          "at 30. For smoother motion, keep 60 and turn on your graphics driver's frame "
                           "generation (NVIDIA Smooth Motion, AMD Fluid Motion Frames).")
         self._toggle(page, "vsync", "VSync", "Off may tear, but can be faster.")
         self._section(page, "Overlays")

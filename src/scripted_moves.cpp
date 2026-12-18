@@ -78,6 +78,10 @@ REXCVAR_DEFINE_BOOL(fight_move_smoothing, true, "Game",
                     "smoothly between steps (off: 30 moves a second)");
 REXCVAR_DEFINE_INT32(fight_move_trace, 0, "Debug",
                      "Log this many lines of the stepped pawns' movement, a line per pawn per frame (0: none)");
+REXCVAR_DEFINE_INT32(fight_lineup_rate, 0, "Game",
+                     "How often a second the fight's line-up (keeps the fighters at their distance) may run for a "
+                     "fighter (0, the default: every frame, as the game does; 30 tested 19 Dec: no change, Bourne "
+                     "still slid at 144 FPS)");
 REXCVAR_DEFINE_BOOL(fight_move_steps, false, "Game",
                     "Hand-to-hand fights run both fighters' physics in 33 ms steps as at the original 30 FPS (off, "
                     "the default: the frame's own steps, which can throw the fighters apart above 30 FPS; parked, "
@@ -87,6 +91,7 @@ REX_EXTERN(__imp__sub_82CBD298);  // APawn::performPhysics(DeltaSeconds)
 REX_EXTERN(__imp__sub_82DF75C8);   // UWorld::FarMoveActor(Actor, const FVector&, test, bNoCheck, bAttachedMove)
 REX_EXTERN(__imp__sub_82DE9350);   // UWorld::MoveActor(Actor, const FVector& Delta, const FRotator&, flags, Hit)
 REX_EXTERN(__imp__sub_82C903B0);   // AActor::Move(FVector Delta): MoveActor with the actor's own rotation
+REX_EXTERN(__imp__sub_826A2128);   // the fight's line-up (see fight_lineup_rate at the end)
 REX_EXTERN(sub_82C908A8);          // AActor::SetRotation(FRotator)
 
 namespace {
@@ -158,6 +163,11 @@ std::unordered_map<uint32_t, Move> g_moves;          // pawn ->
 std::unordered_map<uint32_t, std::string> g_names;  // UFunction -> name, for fight_move_trace's event lines
 std::unordered_map<uint32_t, Kind> g_kinds;  // UFunction ->
 std::unordered_map<uint32_t, float> g_squared_up;  // enemy pawn -> seconds since it squared up
+// Pawns in a hand-to-hand fight (with fight_move_steps off): -> seconds left. Kept out of the scripted-move steps
+// while they fight (19 Dec 2026): the lone marine in the embassy arrives by a Play Animation, so he was still in 33 ms
+// steps (and smoothed) when the fight started while Bourne moved every frame, and above 30 FPS that mismatch slid
+// Bourne back (none with scripted_move_steps off, at 144 FPS; a little at 60, none at 30).
+std::unordered_map<uint32_t, float> g_fighting;
 int g_logged = 0;
 int g_fight_logged = 0;
 uint32_t g_smooth_moves = 0, g_smooth_refused = 0, g_smooth_carried = 0;  // since the last report
@@ -313,7 +323,7 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
   const Kind kind = it->second;
   if (kind == Kind::kNone) return;
   if (kind != Kind::kPlayAnimation) {
-    if (!fights && !watch) return;
+    if (!fights && !watch && !scripted) return;
     uint32_t pawn = object;
     if (kind == Kind::kFightOuter || kind == Kind::kFightSquareUp) pawn = Load32(base, object + 0x28);  // Outer
     if (kind == Kind::kPlayerPawnOf || kind == Kind::kFightPawnOf) pawn = Load32(base, object + 0x1B0);  // .Pawn
@@ -329,7 +339,22 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
         w.object_class = Load32(base, p + 0x30);
         w.left = kWatchSeconds;
       }
-      if (!fights) return;
+      if (!fights) {
+        // Out of the scripted-move steps for the fight: back where its last step ended, then normal physics.
+        g_fighting[p] = kFightHoldSeconds;
+        const auto m = g_moves.find(p);
+        if (m != g_moves.end()) {
+          if (m->second.smoothing && ReadPose(base, p + kLocation).SameLocation(m->second.shown)) {
+            MovePawn(ctx, base, p, m->second.to, m->second.turning);
+          }
+          g_moves.erase(m);
+          if (g_fight_logged < 20) {
+            ++g_fight_logged;
+            REXLOG_INFO("scripted_moves: pawn {:08X} in a fight: out of the scripted-move steps", p);
+          }
+        }
+        return;
+      }
       const bool fresh = g_moves.find(p) == g_moves.end();
       Mark(base, p, kFightHoldSeconds);
       if (fresh && g_fight_logged < 20) {
@@ -352,6 +377,7 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
     w.left = kWatchSeconds;
   }
   if (!InHeap(pawn)) return;
+  if (!fights && g_fighting.find(pawn) != g_fighting.end()) return;  // fighting: not in the steps (see g_fighting)
   Mark(base, pawn, kHoldSeconds);
   if (g_logged < 5) {
     ++g_logged;
@@ -370,6 +396,10 @@ void Physics(PPCContext& ctx, uint8_t* base) {
   if (!g_squared_up.empty()) {
     auto s = g_squared_up.find(pawn);
     if (s != g_squared_up.end() && (s->second += dt) > kSquareUpSeconds) g_squared_up.erase(s);
+  }
+  if (!g_fighting.empty()) {
+    auto f = g_fighting.find(pawn);
+    if (f != g_fighting.end() && (f->second -= dt) <= 0) g_fighting.erase(f);
   }
   if (g_moves.empty()) {
     __imp__sub_82CBD298(ctx, base);
@@ -689,4 +719,87 @@ extern "C" REX_FUNC(sub_82DF75C8) {
     return;
   }
   WatchMover(ctx, base, ctx.r4.u32, "FarMoveActor", __imp__sub_82DF75C8);
+}
+
+// fight_lineup_rate (19 Dec 2026): the fight's line-up, sub_826A2128 (this = a fighter's fight component, its Owner
+// at +0x38 the fighter): from the distance between two anchors (+168 in this component and the opponent's), it moves
+// the fighter (AActor::Move) to that distance from the opponent along the line between them. Its caller (sub_826B0408)
+// runs it every frame, and above 30 FPS it pushed Bourne harder the higher the frame rate (traced 18 Dec, early in the
+// lone-marine fight, per half second: up to 67 units at 30 FPS, 73 at 60, 166 at 144): the slide back at the start of
+// a fight. It places the fighter (it doesn't add a step), so a call left out loses nothing: the next one places him.
+// Here it can run at most fight_lineup_rate times a second per fighter. Tested at 30 (19 Dec, 144 FPS): no change, the
+// line-up still moved Bourne as far (172 units in half a second): the gap it closes grows with time, not with its
+// calls. So the default is 0 (every frame). With fight_move_trace, each call on a watched fighter is logged: the
+// distance it aims for (between the anchors), the actual distance before and after, and the anchors.
+namespace {
+std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> g_lineup_last;
+uint32_t g_lineup_runs = 0, g_lineup_skipped = 0;
+std::chrono::steady_clock::time_point g_lineup_report{};
+}  // namespace
+
+// The line-up with fight_move_trace's log line around it: r3 = this fighter's component (anchor at +168, Owner at
+// +0x38: Location at Owner +216), r4 = the opponent seen from its +16 part (its Location at r4 +200), r5 = the
+// opponent's component (anchor at +168).
+namespace {
+float Dist(const float* a, const float* b) {
+  return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+float Dist2(const float* a, const float* b) {  // on the ground (x, y)
+  return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+}
+void LineUp(PPCContext& ctx, uint8_t* base, uint32_t owner) {
+  const auto w = g_watch.find(owner);
+  const uint32_t self = ctx.r3.u32, opp = ctx.r4.u32, other = ctx.r5.u32;
+  if (w == g_watch.end() || g_traced >= REXCVAR_GET(fight_move_trace) || !Readable(base, self + 168, 12) ||
+      !Readable(base, other + 168, 12) || !Readable(base, opp + 200, 12)) {
+    __imp__sub_826A2128(ctx, base);
+    return;
+  }
+  float a[3], b[3], o[3], before[3], after[3];
+  for (int i = 0; i < 3; ++i) {
+    a[i] = Float(Load32(base, self + 168 + 4 * i));
+    b[i] = Float(Load32(base, other + 168 + 4 * i));
+    o[i] = Float(Load32(base, opp + 200 + 4 * i));
+    before[i] = Float(Load32(base, owner + kLocation + 4 * i));
+  }
+  __imp__sub_826A2128(ctx, base);
+  for (int i = 0; i < 3; ++i) after[i] = Float(Load32(base, owner + kLocation + 4 * i));
+  ++g_traced;
+  REXLOG_INFO("move_lineup: {:08X} target {:.1f} (ground {:.1f}), was {:.1f}, now {:.1f}, moved {:.1f} | anchors "
+              "{:.1f} {:.1f} {:.1f} / {:.1f} {:.1f} {:.1f} | opponent {:.1f} {:.1f}",
+              owner, Dist(a, b), Dist2(a, b), Dist(before, o), Dist(after, o), Dist(before, after), a[0], a[1], a[2],
+              b[0], b[1], b[2], o[0], o[1]);
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_826A2128) {
+  const int32_t rate = REXCVAR_GET(fight_lineup_rate);
+  const uint32_t owner = Readable(base, ctx.r3.u32 + 0x38, 4) ? Load32(base, ctx.r3.u32 + 0x38) : 0;
+  if (rate <= 0 || !owner) {
+    if (owner) {
+      LineUp(ctx, base, owner);
+    } else {
+      __imp__sub_826A2128(ctx, base);
+    }
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  auto& last = g_lineup_last[owner];
+  const float since = std::chrono::duration<float>(now - last).count();
+  if (last.time_since_epoch().count() != 0 && since < 1.0f / float(rate) - kSlack) {
+    ++g_lineup_skipped;
+    ctx.r3.u64 = 1;  // as AActor::Move's result (its caller doesn't look)
+  } else {
+    last = now;
+    ++g_lineup_runs;
+    LineUp(ctx, base, owner);
+  }
+  if (g_lineup_report.time_since_epoch().count() == 0) g_lineup_report = now;
+  if (std::chrono::duration<float>(now - g_lineup_report).count() >= 10.0f) {
+    REXLOG_INFO("scripted_moves: fight line-up: {} runs, {} left out in the last 10 s (at most {} a second)",
+                g_lineup_runs, g_lineup_skipped, rate);
+    g_lineup_runs = g_lineup_skipped = 0;
+    g_lineup_report = now;
+    if (g_lineup_last.size() > 64) g_lineup_last.clear();
+  }
 }

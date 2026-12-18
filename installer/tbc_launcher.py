@@ -39,7 +39,7 @@ from tbc_installer import (ACCENT, APP_NAME, WARN, BG, DIM, EXE_NAME, FG, IS_WIN
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
                            write_shortcut)
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -58,7 +58,7 @@ FIELD_BG, FIELD_HOVER, BORDER = "#1b2431", "#253042", "#33415a"
 TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.4.0"
+GAME_VERSION = "0.4.1"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
@@ -257,17 +257,19 @@ ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERIN
 # interval and a host frame limiter. The limiter does the pacing because the launcher turns
 # the graphics plugin's guest vsync off (--vsync=false): with it on, the plugin sleeps on
 # every GPU wait, which cost a lot of frame rate (the Table Tennis PC port measured 30-48
-# FPS instead of 60). The engine's own limiter (MaxSmoothedFrameRate, 62) stays: 30 to 60 only since 0.4.0 (15 Dec
-# 2026): above 60 (120, 144, Unlimited until then) fights went wrong (fighters thrown apart, Bourne sliding back)
-# and scripted moves needed fixes one after another; the game was made for 30.
-FPS = ["30 (original)", "40", "50", "60"]
+# FPS instead of 60). Above 60, the engine's own limiter (MaxSmoothedFrameRate, 62 by
+# default) is raised out of the way. Above 60 is experimental: fights can go wrong there (fighters thrown apart,
+# Bourne sliding back; Dec 2026), which the descriptions say. 40 and 50 since 0.4.1.
+FPS = ["30 (original)", "40", "50", "60", "120 (experimental)", "144 (experimental)", "Unlimited (experimental)"]
 FPS_MODE = {  # label: (--frame_rate, MaxSmoothedFrameRate or None to keep the original 62)
     "30 (original)": (30, None),
     "40": (40, None),
     "50": (50, None),
     "60": (60, None),
+    "120 (experimental)": (120, "1000"),
+    "144 (experimental)": (144, "1000"),
+    "Unlimited (experimental)": (0, "1000"),
 }
-FPS_ABOVE_60 = ("120 (experimental)", "144 (experimental)", "Unlimited (experimental)")  # until 0.4.0: now 60
 # Logo movies played before the menu (BourneGame\Movies). An earlier "Skip intro logos"
 # option renamed them so the game couldn't find them, but that left the game stuck on the
 # first level's loading screen, so the option is gone. The launcher still renames them back
@@ -564,8 +566,6 @@ def load_settings():
     if s.get("fps_counter") not in FPS_COUNTER:  # 0.2.8 and earlier: a Show FPS counter checkbox
         s["fps_counter"] = "FPS" if s.get("show_fps") else "Off"
     s.pop("show_fps", None)
-    if s.get("fps") in FPS_ABOVE_60:  # 0.3.x's frame rates above 60: the highest there is now
-        s["fps"] = FPS[-1]
     if s.get("fps") not in FPS:  # labels from older launcher versions
         s["fps"] = DEFAULTS["fps"]
     s.pop("renderer", None)     # 0.3.6 and earlier: Native or Xenos; the native renderer is the only one now
@@ -2294,7 +2294,7 @@ CHOICE_LABELS = {
     "render_threads": {RENDER_THREADS[1]: "1"},
     "upscale": {UPSCALE[0]: "Bilinear", UPSCALE[1]: "FSR", UPSCALE[2]: "CAS"},
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "SMAA"},
-    "fps": {FPS[0]: "30", FPS[1]: "40", FPS[2]: "50", FPS[3]: "60"},
+    "fps": {FPS[0]: "30", FPS[1]: "40", FPS[2]: "50", FPS[3]: "60", FPS[4]: "120", FPS[5]: "144", FPS[6]: "Unlimited"},
     "fps_counter": {FPS_COUNTER[0]: "Off", FPS_COUNTER[1]: "FPS", FPS_COUNTER[2]: "Detailed"},
     "texture_filtering": {TEXTURE_FILTERING[0]: "Original", TEXTURE_FILTERING[1]: "4x", TEXTURE_FILTERING[2]: "8x",
                           TEXTURE_FILTERING[3]: "16x"},
@@ -2638,7 +2638,7 @@ class SettingsView(tk.Frame):
                           "of.")
         self._choice(quick, "resolution", "Output resolution", self._resolutions(), texts=resolution_label,
                      desc="The size of the picture on your screen.")
-        self._choice(quick, "fps", "Frame rate", FPS, desc="30 is the original.")
+        self._choice(quick, "fps", "Frame rate", FPS, desc="30 is the original. Above 60 is experimental.")
         self._choice(quick, "input_device", "Input device", INPUT_DEVICES)
         self._toggle(quick, "achievement_popups", "Achievement pop-ups")
 
@@ -2775,9 +2775,10 @@ class SettingsView(tk.Frame):
         # (a player's report at 60, 7 Dec) is fixed in 0.3.14 (src/scripted_moves.cpp). The driver's frame
         # generation on top of 60 is the smooth option.
         self._choice(page, "fps", "Frame rate", FPS,
-                     desc="30 is the original. Above 30, a scripted scene can now and then stall, rarely at 60. If one "
-                          "does, play that part at 30. For smoother motion, keep 60 and turn on your graphics driver's "
-                          "frame generation (NVIDIA Smooth Motion, AMD Fluid Motion Frames).")
+                     desc="30 is the original. Above 30, a scripted scene can now and then stall, rarely at 60. Above "
+                          "60 is experimental: fighters can also be thrown apart or slide. If something goes wrong, "
+                          "play that part at 30. For smoother motion, keep 60 and turn on your graphics driver's frame "
+                          "generation (NVIDIA Smooth Motion, AMD Fluid Motion Frames).")
         self._toggle(page, "vsync", "VSync", "Off may tear, but can be faster.")
         self._section(page, "Overlays")
         self._choice(page, "fps_counter", "FPS counter", FPS_COUNTER)

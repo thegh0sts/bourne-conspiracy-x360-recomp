@@ -61,12 +61,18 @@ TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 GAME_VERSION = "0.4.2"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
-# The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), keyboard and
-# mouse (controllers off: --input_backend none, and a config made for the mouse), or Auto: both at once, the prompts
-# and the keyboard's handling following the one used last (--input_auto, src/input_mode.cpp; the game's own config).
-# Saved as the choice, with "kbm" (keyboard and mouse alone) and "auto_input" following it.
-AUTO_DEVICE, PAD_DEVICE, KBM_DEVICE = "Auto", "Controller", "Keyboard and mouse"
-INPUT_DEVICES = [AUTO_DEVICE, PAD_DEVICE, KBM_DEVICE]
+# The Controls tab's input device (buttons Auto | Xbox | PS | KBM, user 19 Dec): Auto takes controllers and keyboard and
+# mouse at once, the prompts and the keyboard's handling following the one used last (--input_auto,
+# src/input_mode.cpp; the game's own config; a controller's prompts follow the pad, --pad_prompts auto); Xbox / PS
+# are controllers only, with that controller's buttons (--pad_prompts xbox / playstation); KBM is keyboard and mouse
+# alone (controllers off: --input_backend none, and a config made for the mouse). Saved as the choice, with "kbm"
+# (keyboard and mouse alone) and "auto_input" following it. Up to 0.4.2 there was one "Controller" choice (the prompts
+# following the pad): it becomes Auto, which plays a controller the same way.
+AUTO_DEVICE, XBOX_DEVICE, PS_DEVICE = "Auto", "Xbox controller", "PlayStation controller"
+KBM_DEVICE = "Keyboard and mouse"
+PAD_DEVICES = (XBOX_DEVICE, PS_DEVICE)
+INPUT_DEVICES = [AUTO_DEVICE, XBOX_DEVICE, PS_DEVICE, KBM_DEVICE]
+PAD_PROMPTS = {XBOX_DEVICE: "xbox", PS_DEVICE: "playstation"}  # --pad_prompts; "auto" otherwise
 FPS_COUNTER = ["Off", "FPS", "Detailed (GPU, CPU, memory)"]
 # The game's languages: the runtime's user_language, an XLanguage id. The retail disc has the first five, the Russian
 # disc English and Russian (tbc_installer.SUPPORTED_DISCS; its build reads Coalesced.RUS at 12, editions/README.md).
@@ -406,6 +412,54 @@ CONTROLS = [
 ]
 
 
+# The Key binds tab (user, 19 Dec): every action's control on the Xbox and PlayStation controllers and the keyboard
+# and mouse (CONTROLS' keys). The game's own layout (Xe-BourneInput.ini; KBM_BINDS' actions); a pair is the fight
+# attack without and with "Fight attacks on the triggers". Pad words in PAD_WORDS are translated, buttons aren't.
+KEY_BIND_ROWS = [
+    ("On foot", [
+        ("Move", "Left stick", "Left stick", "W / A / S / D"),
+        ("Look around", "Right stick", "Right stick", "Mouse"),
+        ("Move speed: up faster, down slower", "—", "—", "Scroll wheel"),
+        ("Fire", "RT", "R2", "Left mouse"),
+        ("Aim; in cover with a gun, pop out", "LT", "L2", "Right mouse"),
+        ("Sprint", "RB", "R1", "Shift"),
+        ("Crouch", "LS", "L3", "Ctrl"),
+        ("Action: doors, climb, vault, cover; block", "A", "✕", "Space or Enter"),
+        ("Takedown; skip cutscenes", "B", "○", "F or Backspace"),
+        ("Reload", "X", "□", "E or R"),
+        ("Bourne Instinct", "Y", "△", "Q"),
+        ("Draw / holster the gun", "LB", "L1", "G"),
+        ("Recentre the camera; switch shoulder when aiming", "RS", "R3", "Middle mouse"),
+        ("D-pad up / down / left / right", "D-pad", "D-pad", "1 / 2 / 3 / 4"),
+        ("Pause", "Start", "Options", "Esc"),
+        ("Back", "Back", "Share", "Tab"),
+    ]),
+    ("Fights", [
+        ("Light attack", ("X", "RT"), ("□", "R2"), "Left mouse"),
+        ("Heavy attack", ("Y", "LT"), ("△", "L2"), "Right mouse"),
+        ("Block", "A", "✕", "Space"),
+        ("Takedown, once a tier of the adrenaline meter is full", "B", "○", "F"),
+    ]),
+    ("Quick-time events: the button's place on the diamond", [
+        ("Top (Y)", "Y", "△", "W"),
+        ("Left (X)", "X", "□", "A"),
+        ("Bottom (A)", "A", "✕", "S"),
+        ("Right (B)", "B", "○", "D"),
+    ]),
+    ("Menus", [
+        ("Accept; start on the title screen", "A", "✕", "Enter or Space"),
+        ("Back", "B", "○", "Backspace or F"),
+        ("Move up and down", "Left stick / D-pad", "Left stick / D-pad", "W / S or arrow keys"),
+    ]),
+]
+PAD_WORDS = {"Left stick", "Right stick", "D-pad"}
+
+
+def pad_text(text):
+    """A controller's control as shown: its words translated, the buttons as they are."""
+    return " / ".join(tr(p) if p in PAD_WORDS else p for p in text.split(" / "))
+
+
 def version_key(tag):
     """'v0.2.4-1' -> (0, 2, 4, 1): numbers to compare; anything else in the tag counts as 0."""
     tag = tag.strip().lstrip("vV")
@@ -511,7 +565,7 @@ DEFAULTS = {
     "trigger_attacks": False,
     "kbm": False,  # follows input_device (collect, load_settings)
     "auto_input": False,  # likewise
-    "input_device": "Controller",
+    "input_device": AUTO_DEVICE,
     "kbm_aim_assist": False,  # the game's sticky aim with keyboard and mouse on (always on without)
     "mouse_sensitivity": 100,
     "aim_sensitivity": 100,
@@ -554,7 +608,7 @@ def load_settings():
         s["render_threads"] = "Auto"
     s.pop("render_thread", None)
     if stored.get("input_device") not in INPUT_DEVICES:  # 0.3.6 and earlier: a "Keyboard and mouse" tick box
-        s["input_device"] = KBM_DEVICE if s.get("kbm") else PAD_DEVICE
+        s["input_device"] = KBM_DEVICE if s.get("kbm") else AUTO_DEVICE  # "Controller" (0.4.2 and earlier) too
     s["kbm"] = s["input_device"] == KBM_DEVICE
     s["auto_input"] = s["input_device"] == AUTO_DEVICE
     s.pop("mouse_attacks", None)  # was an option; now always on with keyboard and mouse
@@ -1505,6 +1559,8 @@ def game_cvars(s, screen=None) -> dict:
     c["mnk_mode"] = mouse
     c["mnk_mouse"] = mouse
     c["input_auto"] = auto
+    # The controller's buttons in the prompts: Xbox / PS as picked, else the connected pad's (keyboard_prompts.cpp).
+    c["pad_prompts"] = PAD_PROMPTS.get(s.get("input_device"), "auto")
     sens = int(s.get("mouse_sensitivity", 100)) / 100
     c["mnk_sensitivity"] = sens if mouse else 1.0
     # Mouse movement starts just past the game's stick dead zone (the value written to Xe-BourneInput.ini), so slow
@@ -1606,7 +1662,7 @@ _DISPLAY_CVARS = ("aspect_ratio", "fullscreen", "fullscreen_exclusive", "resolut
 _INPUT_CVARS = ("input_backend", "mnk_mode", "mnk_mouse", "mnk_sensitivity", "mnk_mouse_deadzone",
                 "mouse_look_sensitivity", "mouse_look_aim_sensitivity", "mouse_look_full_rate", "mouse_look_direct",
                 "mouse_look", "mouse_look_invert_y", "keyboard_mouse_attacks", "pad_trigger_attacks", "input_auto",
-                "auto_camera_smooth_time", "auto_mouse_smoothing")
+                "auto_camera_smooth_time", "auto_mouse_smoothing", "pad_prompts")
 LAUNCHER_CVARS = {
     "monitor": ("monitor",),
     "display_mode": _DISPLAY_CVARS,
@@ -1657,7 +1713,8 @@ CVAR_GROUPS = [
      "window_width", "window_height"),
     ("input_backend", "mnk_mode", "mnk_mouse", "mnk_sensitivity", "mnk_mouse_deadzone", "mouse_look_sensitivity",
      "mouse_look_aim_sensitivity", "mouse_look_full_rate", "mouse_look_direct", "mouse_look", "mouse_look_invert_y",
-     "keyboard_mouse_attacks", "pad_trigger_attacks", "input_auto", "auto_camera_smooth_time", "auto_mouse_smoothing"),
+     "keyboard_mouse_attacks", "pad_trigger_attacks", "input_auto", "auto_camera_smooth_time", "auto_mouse_smoothing",
+     "pad_prompts"),
 ]
 
 
@@ -1804,7 +1861,7 @@ def wrapping(label, width=660):
 # control on the right. On/off settings are Disabled | Enabled segments (user, 12 Dec), not switches; the footer's
 # "Close launcher" stays a switch. Settings are saved as they change (no Save button).
 NAV = ("Play", "Settings", "Saves", "Achievements", "Credits")
-SETTINGS_TABS = ("Game setup", "Display", "Graphics", "Audio", "Camera", "Controls")
+SETTINGS_TABS = ("Game setup", "Display", "Graphics", "Audio", "Camera", "Controls", "Key binds")
 HEADING_FONT = ("Bahnschrift SemiBold", 24)
 SECTION_FONT = ("Bahnschrift SemiBold", 10)
 NAME_FONT = ("Segoe UI Semibold", 11)
@@ -2319,6 +2376,7 @@ CHOICE_LABELS = {
     "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "SMAA"},
     "fps": {FPS[0]: "30", FPS[1]: "40", FPS[2]: "50", FPS[3]: "60", FPS[4]: "120", FPS[5]: "144", FPS[6]: "Unlimited"},
     "fps_counter": {FPS_COUNTER[0]: "Off", FPS_COUNTER[1]: "FPS", FPS_COUNTER[2]: "Detailed"},
+    "input_device": {XBOX_DEVICE: "Xbox", PS_DEVICE: "PS", KBM_DEVICE: "KBM"},
     "texture_filtering": {TEXTURE_FILTERING[0]: "Original", TEXTURE_FILTERING[1]: "4x", TEXTURE_FILTERING[2]: "8x",
                           TEXTURE_FILTERING[3]: "16x"},
 }
@@ -2884,8 +2942,8 @@ class SettingsView(tk.Frame):
         self._section(page, "Input")
         self._choice(page, "input_device", "Input device", INPUT_DEVICES,
                      desc="Auto takes a controller and the keyboard and mouse together, the prompts following the one "
-                          "you used last. Controller works with Xbox and PlayStation controllers, with the buttons "
-                          "shown to match. Keyboard and mouse turns controllers off.")
+                          "you used last. Xbox and PS show that controller's buttons. KBM (keyboard and mouse) turns "
+                          "controllers off.")
         pad = self._group(page)
         self._section(pad, "Controller")
         self._slider(pad, "deadzone", "Stick dead zone (%)", 5, 40, 1)
@@ -2903,7 +2961,7 @@ class SettingsView(tk.Frame):
         self._section(kbm, "Keyboard and mouse")
         row = self._row(kbm, "Keyboard and mouse map",
                         "The layout is fixed: the prompts and the key images in the game are drawn for it.")
-        self._buttons_in(row, [(tr("Key binds"), self.show_keys)])
+        self._buttons_in(row, [(tr("Key binds"), lambda: self.show_tab("Key binds"))])
         alone = lambda: self.vars["input_device"].get() == KBM_DEVICE  # settings of keyboard and mouse alone's config
         self._toggle(kbm, "mouse_look", "Mouse turns the camera directly (mouse look)", shown=alone)
         self._toggle(kbm, "mouse_look_direct", "Direct (1:1)",
@@ -2923,6 +2981,55 @@ class SettingsView(tk.Frame):
         self.pad_group, self.kbm_group = pad, kbm
         self.vars["input_device"].trace_add("write", lambda *_: self._input_device_changed(picked=True))
         self._input_device_changed()
+        self._build_key_binds()
+
+    def _build_key_binds(self):
+        """The Key binds tab: KEY_BIND_ROWS as a table, Action | Xbox | PlayStation | Keyboard and mouse (display
+        only: the layout is fixed). The fight attacks follow Fight attacks on the triggers, and the columns of the
+        devices the chosen input device uses are bright, the others dim."""
+        page = self._settings_page("Key binds")
+        self.bind_cells, self.bind_heads = [], []
+        heads = ("Action", "Xbox", "PlayStation", "Keyboard and mouse")
+        for section, rows in KEY_BIND_ROWS:
+            self._section(page, section)
+            table = page.place(tk.Frame(page.frame, bg=PANEL))
+            for c, weight in enumerate((5, 2, 2, 3)):
+                table.columnconfigure(c, weight=weight, uniform="binds")
+            for c, text in enumerate(heads):
+                label = tk.Label(table, text=tr(text), font=DESC_FONT, fg=DIM, bg=PANEL, anchor="w")
+                label.grid(row=0, column=c, sticky="w", padx=(0, 12), pady=(0, 4))
+                if c:
+                    self.bind_heads.append((label, c))
+            for r, (action, *controls) in enumerate(rows):
+                tk.Frame(table, bg=LINE, height=1).grid(row=2 * r + 1, column=0, columnspan=4, sticky="ew")
+                cell = wrapping(tk.Label(table, text=tr(action), font=("Segoe UI", 10), fg=FG, bg=PANEL, anchor="w",
+                                         justify="left"))
+                cell.grid(row=2 * r + 2, column=0, sticky="ew", padx=(0, 12), pady=5)
+                for c, control in enumerate(controls, start=1):
+                    pair = control if isinstance(control, tuple) else None
+                    text = pair[0] if pair else control
+                    label = tk.Label(table, text=tr(text) if c == 3 else pad_text(text), font=("Segoe UI Semibold", 10),
+                                     fg=FG, bg=PANEL, anchor="w", justify="left")
+                    label.grid(row=2 * r + 2, column=c, sticky="w", padx=(0, 12), pady=5)
+                    self.bind_cells.append((label, c, pair))
+        self._remark(page, "The layout is fixed: the prompts and the key images in the game are drawn for it.")
+        self._remark(page, "Fight attacks on the triggers (Controls) puts a controller's light and heavy attacks on RT "
+                           "and LT (R2 and L2); the mouse buttons attack either way.")
+        for key in ("input_device", "trigger_attacks"):
+            self.vars[key].trace_add("write", lambda *_: self._key_binds_changed())
+        self._key_binds_changed()
+
+    def _key_binds_changed(self):
+        device = self.vars["input_device"].get()
+        used = {1: device in (AUTO_DEVICE, XBOX_DEVICE), 2: device in (AUTO_DEVICE, PS_DEVICE),
+                3: device in (AUTO_DEVICE, KBM_DEVICE)}
+        triggers = bool(self.vars["trigger_attacks"].get())
+        for label, c, pair in self.bind_cells:
+            if pair:
+                label.configure(text=pair[1] if triggers else pair[0])
+            label.configure(fg=FG if used[c] else DIM)
+        for label, c in self.bind_heads:
+            label.configure(fg=ACCENT if used[c] else DIM)
 
     def _build_saves(self):
         """Saves (as the 007 launcher's): the summary with the four buttons, then the saves as a striped table."""
@@ -3186,7 +3293,8 @@ class SettingsView(tk.Frame):
         if device == KBM_DEVICE and picked:
             self.vars["mouse_look"].set(True)
             self.vars["mouse_look_direct"].set(True)
-        for group, wanted in ((self.pad_group, device != KBM_DEVICE), (self.kbm_group, device != PAD_DEVICE)):
+        for group, wanted in ((self.pad_group, device != KBM_DEVICE),
+                              (self.kbm_group, device in (AUTO_DEVICE, KBM_DEVICE))):
             if wanted:
                 group.frame.grid()
             else:

@@ -3156,3 +3156,43 @@ TEXT.update({
         'RT — лёгкий, LT — тяжёлый, вместо X и Y; подсказки меняются соответственно. В режиме «Авто» — только для '
         'геймпада: кнопки мыши атакуют в любом случае.'),
 })
+
+# Input device Auto | Xbox | PS | KBM and the Key binds tab (19 Dec 2026).
+TEXT.update({
+    "Auto takes a controller and the keyboard and mouse together, the prompts following the one you used last. Xbox "
+    "and PS show that controller's buttons. KBM (keyboard and mouse) turns controllers off.": (
+        'Automatisch nimmt Controller sowie Tastatur und Maus zugleich, die Tastenhinweise folgen dem zuletzt '
+        'benutzten Gerät. Xbox und PS zeigen die Tasten dieses Controllers. KBM (Tastatur und Maus) schaltet '
+        'Controller aus.',
+        'Auto prend en même temps une manette et le clavier et la souris, les indications suivant le dernier utilisé. '
+        'Xbox et PS affichent les boutons de cette manette. KBM (clavier et souris) désactive les manettes.',
+        'Automático admite a la vez un mando y el teclado y ratón, y los avisos de botones siguen al último que usaste. '
+        'Xbox y PS muestran los botones de ese mando. KBM (teclado y ratón) desactiva los mandos.',
+        'Automatico accetta insieme un controller e tastiera e mouse, e i suggerimenti seguono l’ultimo usato. Xbox e '
+        'PS mostrano i tasti di quel controller. KBM (tastiera e mouse) disattiva i controller.',
+        '«Авто» принимает геймпад и клавиатуру с мышью одновременно, подсказки следуют за последним использованным. '
+        'Xbox и PS показывают кнопки этого геймпада. KBM (клавиатура и мышь) выключает геймпады.'),
+    "Fight attacks on the triggers (Controls) puts a controller's light and heavy attacks on RT and LT (R2 and L2); "
+    "the mouse buttons attack either way.": (
+        'Kampfangriffe auf den Triggern (Steuerung) legt die leichten und schweren Angriffe eines Controllers auf RT '
+        'und LT (R2 und L2); die Maustasten greifen so oder so an.',
+        'Attaques de combat sur les gâchettes (Commandes) place les attaques légères et lourdes d’une manette sur RT et LT (R2 et '
+        'L2) ; les boutons de la souris attaquent dans tous les cas.',
+        'Ataques de combate en los gatillos (Controles) pone los ataques ligeros y fuertes del mando en RT y LT (R2 y L2); los '
+        'botones del ratón atacan en cualquier caso.',
+        'Attacchi in combattimento sui grilletti (Comandi) mette gli attacchi leggeri e pesanti del controller su RT e LT (R2 e L2); i '
+        'tasti del mouse attaccano comunque.',
+        'Удары в драке на курках (Управление) переносит лёгкие и тяжёлые удары геймпада на RT и LT (R2 и L2); кнопки мыши '
+        'атакуют в любом случае.'),
+    "Action": ('Aktion', 'Action', 'Acción', 'Azione', 'Действие'),
+    "Left stick": ('Linker Stick', 'Stick gauche', 'Stick izquierdo', 'Stick sinistro', 'Левый стик'),
+    "Right stick": ('Rechter Stick', 'Stick droit', 'Stick derecho', 'Stick destro', 'Правый стик'),
+    "D-pad": ('Steuerkreuz', 'Croix directionnelle', 'Cruceta', 'Croce direzionale', 'Крестовина'),
+    "Scroll wheel": ('Mausrad', 'Molette', 'Rueda del ratón', 'Rotellina', 'Колёсико мыши'),
+    "Move speed: up faster, down slower": (
+        'Gehtempo: hoch schneller, runter langsamer',
+        'Vitesse de déplacement : vers le haut plus vite, vers le bas plus lentement',
+        'Velocidad de movimiento: arriba más rápido, abajo más lento',
+        'Velocità di movimento: su più veloce, giù più lenta',
+        'Скорость ходьбы: вверх — быстрее, вниз — медленнее'),
+})

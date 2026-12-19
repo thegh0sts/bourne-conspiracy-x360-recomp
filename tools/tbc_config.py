@@ -154,7 +154,8 @@ def main(argv):
         out = Path(argv[2]) if len(argv) > 2 else Path("coalesced_dump")
         out.mkdir(parents=True, exist_ok=True)
         for name, body in files:
-            (out / name.split("\\")[-1]).write_text(body, encoding="latin-1", newline="")
+            with open(out / name.split("\\")[-1], "w", encoding="latin-1", newline="") as f:  # Python 3.9 too
+                f.write(body)
         print(f"Wrote {len(files)} files to {out}")
     elif cmd == "get":
         i = find_file(files, argv[2])

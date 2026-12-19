@@ -156,6 +156,7 @@ struct Move {
   bool smoothing = false;  // from, to, shown valid
   bool turning = false;    // the rotation smoothed too (off while something else turns the pawn: the player)
   Pose from, to, shown;    // the last step's start and end, and what was written since
+  std::chrono::steady_clock::time_point seen{};  // its last physics call (or its marking): see kAlive
 };
 
 // Game thread only (ProcessEvent and the pawns' physics both run on it).
@@ -191,6 +192,29 @@ struct Watch {
 std::unordered_map<uint32_t, Watch> g_watch;
 int g_in_phys = 0;     // inside a pawn's performPhysics (ours or the engine's)
 bool g_in_move = false;  // inside AActor::Move (its MoveActor isn't counted twice)
+
+// Restarting a checkpoint crashed 0.4.1 (19 Dec 2026, embassy at 60 FPS: a call to a garbage address 0.6 s into the
+// load, gone with scripted_move_steps off). An entry here leaves only in its own pawn's physics, so a pawn killed or
+// destroyed during its scripted move stays (and enemies that squared up stay in g_squared_up); a fight event during
+// the restart (the player controller's StopBlock, say) then moved such a pawn through the engine (MovePawn in
+// OnProcessEvent's mark), in freed memory. Two guards: a pawn is only moved from an event if its physics ran in the
+// last kAlive (it's in play, not paused, dying or gone), and everything is forgotten when GWorld changes (a
+// checkpoint restart or a new level).
+constexpr auto kAlive = std::chrono::milliseconds(250);
+uint32_t g_world = 0;  // GWorld when the entries were made
+void CheckWorld(const uint8_t* base) {
+  const uint32_t world = Load32(base, kGWorld);
+  if (world == g_world) return;
+  if (!g_moves.empty() || !g_fighting.empty() || !g_squared_up.empty() || !g_watch.empty()) {
+    REXLOG_INFO("scripted_moves: new world {:08X} (was {:08X}): {} stepped, {} fighting, {} squared-up pawns forgotten",
+                world, g_world, g_moves.size(), g_fighting.size(), g_squared_up.size());
+  }
+  g_world = world;
+  g_moves.clear();
+  g_fighting.clear();
+  g_squared_up.clear();
+  g_watch.clear();
+}
 constexpr uint32_t kImageLo = 0x8200u << 16, kImageHi = 0x8400u << 16;  // the game's image (vtables)
 
 // Whether guest memory at a can be read: a field that only looks like a heap address can point at a page that isn't
@@ -286,6 +310,7 @@ Pose Lerp(const Pose& a, const Pose& b, float t) {
 void Mark(uint8_t* base, uint32_t pawn, float seconds) {
   Move& m = g_moves[pawn];
   m.object_class = Load32(base, pawn + 0x30);
+  m.seen = std::chrono::steady_clock::now();
   if (m.left < seconds) m.left = seconds;
 }
 
@@ -297,6 +322,7 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
   const bool scripted = REXCVAR_GET(scripted_move_steps), fights = REXCVAR_GET(fight_move_steps);
   const bool watch = REXCVAR_GET(fight_move_trace) > g_traced;
   if (!scripted && !fights && !watch) return;
+  CheckWorld(base);
   const uint32_t object = ctx.r3.u32, function = ctx.r4.u32;
   if (!InHeap(object) || !InHeap(function)) return;
   auto it = g_kinds.find(function);
@@ -344,7 +370,8 @@ void OnProcessEvent(PPCContext& ctx, uint8_t* base) {
         g_fighting[p] = kFightHoldSeconds;
         const auto m = g_moves.find(p);
         if (m != g_moves.end()) {
-          if (m->second.smoothing && ReadPose(base, p + kLocation).SameLocation(m->second.shown)) {
+          const bool alive = std::chrono::steady_clock::now() - m->second.seen < kAlive;
+          if (alive && m->second.smoothing && ReadPose(base, p + kLocation).SameLocation(m->second.shown)) {
             MovePawn(ctx, base, p, m->second.to, m->second.turning);
           }
           g_moves.erase(m);
@@ -392,6 +419,7 @@ namespace {
 void Physics(PPCContext& ctx, uint8_t* base) {
   const uint32_t pawn = ctx.r3.u32;
   const float dt = float(ctx.f1.f64);
+  CheckWorld(base);
   // Enemies squared up to fight: forgotten after kSquareUpSeconds (time counted on their own physics calls).
   if (!g_squared_up.empty()) {
     auto s = g_squared_up.find(pawn);
@@ -416,6 +444,7 @@ void Physics(PPCContext& ctx, uint8_t* base) {
     __imp__sub_82CBD298(ctx, base);
     return;
   }
+  m.seen = std::chrono::steady_clock::now();
   const bool smooth = REXCVAR_GET(fight_move_smoothing);
   const uint32_t pose_at = pawn + kLocation;
   // The engine calls below can run script events (touches), which can add pawns to g_moves: copy what's needed and

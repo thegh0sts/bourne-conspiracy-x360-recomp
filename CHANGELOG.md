@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2 (2026-12-19)
+
+**Fixed: restarting a checkpoint could crash the game (0.4.1).** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (`src/scripted_moves.cpp`); the SDK bundle is unchanged (tbc30).
+
+### Scripted moves above 30 FPS
+- **Fixed: a crash when restarting a checkpoint** (found 19 Dec: English at 60, embassy start, pause > restart checkpoint; "Call to invalid or unregistered function" about 0.6 s into the loading screen, at address 0 and then at a garbage address; none with `--scripted_move_steps=false`). The boat-fight fix keeps lists of the characters it steps (and of enemies that squared up to fight), and an entry left only through that character's own physics, so a character killed or destroyed during its scripted move stayed listed. 0.4.1's fight change moves a listed character through the engine when a fight event comes, and a fight event during the restart reached one whose memory had been freed. Now a character is only moved from an event if its physics ran in the last 250 ms, and all the lists are cleared when the world changes (a checkpoint restart or a new level; logged as `scripted_moves: new world ...`). Tested: repeated restarts at the same spot, no crash; the boat fight's second wave still crosses.
+
 ## 0.4.1 (2026-12-19)
 
 **Bourne no longer slides back from his opponent in fights above 30 FPS, new frame rates 40 and 50, and the boat fight's enemies move smoothly above 30 FPS.** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (`src/scripted_moves.cpp`); the SDK bundle is unchanged (tbc30).

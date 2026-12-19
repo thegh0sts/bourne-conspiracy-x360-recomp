@@ -8,10 +8,10 @@
 //
 // Takedown prompts (multi-takedowns) run natively instead; see TakedownPromptUp below.
 //
-// With keyboard and mouse on (--mnk_mode), for that long after a QTE starts (or while a
-// takedown prompt is up), the left stick's
-// four directions (W / A / S / D) press the face button in the same place on the diamond:
-// W = Y, A = X, S = A, D = B, and the stick itself reads centred. Only a fresh press counts: a
+// With keyboard and mouse in use (--mnk_mode; in Auto input, while keyboard and mouse was the
+// last used: input_mode.cpp), for that long after a QTE starts (or while a takedown prompt is
+// up), the left stick's four directions (W / A / S / D) press the face button in the same
+// place on the diamond: W = Y, A = X, S = A, D = B, and the stick itself reads centred. Only a fresh press counts: a
 // direction already held when the QTE starts (running with W) is ignored until it's let go,
 // so it can't answer the QTE by accident. The usual face-button keys keep working too.
 //
@@ -35,6 +35,7 @@
 #include <rex/system/xmemory.h>
 
 #include "prompts.h"
+#include "input_mode.h"
 #include "qte.h"
 
 REXCVAR_DEFINE_BOOL(qte_wasd, true, "Input",
@@ -55,6 +56,7 @@ constexpr int16_t kFull = 24000;  // a key moves the stick to 32767; a real stic
 
 std::atomic<int64_t> g_until{0};  // QTE active until this steady_clock tick count
 std::atomic<uint32_t> g_starts{0};
+std::atomic<bool> g_prompt_up{false};  // a QTE or takedown prompt answered here at the last poll (PromptUp)
 
 std::mutex g_mutex;
 std::unordered_map<uint32_t, int> g_kind;  // UFunction -> 0 other, 1 OnBnQuickAction, 2 *Takedown
@@ -519,7 +521,10 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
 
 void OnControllerState(uint8_t* base, uint32_t state) {
   if (REXCVAR_GET(qte_probe)) ProbeDiff(base);
-  if (!REXCVAR_GET(qte_wasd) || !KeyboardOn()) return;
+  if (!REXCVAR_GET(qte_wasd) || !tbc::input::KeyboardActive()) {
+    g_prompt_up.store(false);
+    return;
+  }
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_branch_class && g_rescan_until != Clock::time_point{}) {
     const auto now = Clock::now();
@@ -545,6 +550,7 @@ void OnControllerState(uint8_t* base, uint32_t state) {
     if (REXCVAR_GET(qte_wasd_log)) REXLOG_INFO("qte: shooting takedown {}", shooting ? "started" : "over");
   }
   was_shooting = shooting;
+  g_prompt_up.store(qte || takedown || shooting);
   if (!qte && !takedown && !shooting) return;
   auto load16 = [&](uint32_t a) { return int16_t(uint16_t(base[a] << 8 | base[a + 1])); };
   const int16_t lx = load16(state + 8), ly = load16(state + 10);
@@ -570,5 +576,7 @@ void OnControllerState(uint8_t* base, uint32_t state) {
     REXLOG_INFO("qte: W/A/S/D -> buttons {:04X}", buttons);
   }
 }
+
+bool PromptUp() { return g_prompt_up.load(); }
 
 }  // namespace tbc::qte

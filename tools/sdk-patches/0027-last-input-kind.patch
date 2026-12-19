@@ -1,0 +1,56 @@
+ReXGlue input: report whether keyboard and mouse or a controller was used last.
+
+rex::input::LastInputKind() (rex/input/pad_style.h) says which kind of device last gave
+input that wasn't at rest: the MnK driver's synthetic pad (keyboard and mouse) or a
+controller. InputSystem::GetStateForUI sets it on every poll, from each device's own state
+before the merge. A game that takes both at once (Bourne's Auto input mode) uses it to show
+the prompts of the device in the player's hands; SetLastInputKind lets it report input the
+SDK doesn't see as a pad state (mouse movement taken aside for mouse look).
+
+diff --git a/include/rex/input/pad_style.h b/include/rex/input/pad_style.h
+index 6292ee5..0478169 100644
+--- a/include/rex/input/pad_style.h
++++ b/include/rex/input/pad_style.h
+@@ -13,4 +13,13 @@ enum class PadStyle : int { kNone = 0, kXbox = 1, kPlayStation = 2 };
+ PadStyle ConnectedPadStyle();
+ void SetConnectedPadStyle(PadStyle style);
+ 
++// What the player used last: keyboard and mouse (the MnK driver's synthetic pad) or a
++// controller, from the most recent poll where that device wasn't at rest (buttons, triggers or a
++// stick past its dead zone). kNone until something is used. Lets a game that takes both at once
++// show the prompts of the one in the player's hands. A game can also report input the SDK
++// doesn't see as a pad state (mouse movement taken aside for mouse look) with SetLastInputKind.
++enum class InputKind : int { kNone = 0, kController = 1, kKeyboardMouse = 2 };
++InputKind LastInputKind();
++void SetLastInputKind(InputKind kind);
++
+ }  // namespace rex::input
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index bc99205..9110ff2 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -322,6 +322,10 @@ X_RESULT InputSystem::GetStateForUI(uint32_t user_index, X_INPUT_STATE* out_stat
+       continue;
+     }
+     active_devices_.Observe(user_index, id, state.gamepad);
++    if (!IsNeutral(state.gamepad)) {
++      const DeviceInfo* info = DeviceInfoFor(id);
++      SetLastInputKind(info && info->synthetic ? InputKind::kKeyboardMouse : InputKind::kController);
++    }
+     if (!any) {
+       merged = state;
+       any = true;
+@@ -504,6 +508,13 @@ std::atomic<int> g_pad_style{0};
+ PadStyle ConnectedPadStyle() { return static_cast<PadStyle>(g_pad_style.load(std::memory_order_relaxed)); }
+ void SetConnectedPadStyle(PadStyle style) { g_pad_style.store(static_cast<int>(style), std::memory_order_relaxed); }
+ 
++namespace {
++std::atomic<int> g_last_input_kind{0};
++}
++
++InputKind LastInputKind() { return static_cast<InputKind>(g_last_input_kind.load(std::memory_order_relaxed)); }
++void SetLastInputKind(InputKind kind) { g_last_input_kind.store(static_cast<int>(kind), std::memory_order_relaxed); }
++
+ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
+   auto input = std::make_unique<InputSystem>(nullptr);
+ 

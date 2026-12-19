@@ -3122,3 +3122,37 @@ TEXT.update({
         'Mentre Discord è aperto, il tuo profilo mostra la missione che stai giocando e la sua difficoltà.',
         'Пока запущен Discord, в вашем профиле видно, какую миссию вы проходите и на какой сложности.'),
 })
+
+# Auto input device (19 Dec 2026): keyboard and mouse and controllers together.
+TEXT.update({
+    "Auto takes a controller and the keyboard and mouse together, the prompts following the one you used last. "
+    "Controller works with Xbox and PlayStation controllers, with the buttons shown to match. Keyboard and mouse turns "
+    "controllers off.": (
+        'Automatisch nimmt Controller sowie Tastatur und Maus zugleich, die Tastenhinweise folgen dem zuletzt '
+        'benutzten Gerät. Controller funktioniert mit Xbox- und PlayStation-Controllern, die passenden Tasten werden '
+        'angezeigt. Tastatur und Maus schaltet Controller aus.',
+        'Auto prend en même temps une manette et le clavier et la souris, les indications suivant le dernier utilisé. '
+        'Manette fonctionne avec les manettes Xbox et PlayStation, avec les boutons affichés en conséquence. Clavier et '
+        'souris désactive les manettes.',
+        'Automático admite a la vez un mando y el teclado y ratón, y los avisos de botones siguen al último que usaste. '
+        'Mando funciona con mandos de Xbox y PlayStation, mostrando los botones que corresponden. Teclado y ratón '
+        'desactiva los mandos.',
+        'Automatico accetta insieme un controller e tastiera e mouse, e i suggerimenti seguono l’ultimo usato. '
+        'Controller funziona con i controller Xbox e PlayStation, mostrando i tasti corrispondenti. Tastiera e mouse '
+        'disattiva i controller.',
+        '«Авто» принимает геймпад и клавиатуру с мышью одновременно, подсказки следуют за последним использованным. '
+        '«Геймпад» работает с геймпадами Xbox и PlayStation, кнопки показываются соответственно. «Клавиатура и мышь» '
+        'выключает геймпады.'),
+    "RT light, LT heavy, instead of X and Y; the prompts follow. With Auto, only the controller's: the mouse buttons "
+    "attack either way.": (
+        'RT leicht, LT schwer statt X und Y; die Tastenhinweise passen sich an. Mit Automatisch nur beim Controller: '
+        'die Maustasten greifen so oder so an.',
+        'RT léger, LT lourd, au lieu de X et Y ; les indications suivent. Avec Auto, seulement pour la manette : les '
+        'boutons de la souris attaquent dans tous les cas.',
+        'RT ligero, LT fuerte, en lugar de X e Y; los avisos de botones se adaptan. Con Automático, solo en el mando: '
+        'los botones del ratón atacan en cualquier caso.',
+        'RT leggero, LT pesante, invece di X e Y; i suggerimenti si adeguano. Con Automatico, solo per il controller: '
+        'i tasti del mouse attaccano comunque.',
+        'RT — лёгкий, LT — тяжёлый, вместо X и Y; подсказки меняются соответственно. В режиме «Авто» — только для '
+        'геймпада: кнопки мыши атакуют в любом случае.'),
+})

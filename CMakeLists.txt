@@ -54,6 +54,7 @@ set(TBC_SOURCES
     src/menu_quit.cpp
     src/kbm_config.cpp
     src/kbm_move.cpp
+    src/input_mode.cpp
     src/osd.cpp
 )
 # Another edition than the original: its copies of the sources, with its addresses.

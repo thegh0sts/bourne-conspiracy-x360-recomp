@@ -68,6 +68,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+#include "input_mode.h"
 #include "prompts.h"
 #include "qte.h"
 #include "scripted_moves.h"
@@ -567,6 +568,7 @@ extern "C" REX_FUNC(sub_828B8750) {
   tbc::qte::OnProcessEvent(ctx, base, ctx.r4.u32);
   tbc::n1probe::OnProcessEvent(ctx, base);
   tbc::scripted::OnProcessEvent(ctx, base);
+  tbc::input::OnProcessEvent(ctx, base);  // Auto input: the player's fights
   const std::string& dump_text = REXCVAR_GET(script_trace_dump);
   const bool kismet = REXCVAR_GET(script_trace_kismet);
   const std::string& skip_text = REXCVAR_GET(kismet_skip);

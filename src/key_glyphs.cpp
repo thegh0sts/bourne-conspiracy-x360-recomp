@@ -331,6 +331,10 @@ struct HudTexture {
   // badge's key is the one the picture shows (whole_keys: bind -> key). The QTE textures' 3D W/A/S/D keys
   // (assets/kbm-test/make_kbm_diamond.py), used with the default W/A/S/D QTE binds.
   const char* whole = nullptr;
+  // The texture's bytes as the game had them, from before the keys went on: put back by RestoreHud when Auto input
+  // switches to a controller (input_mode.cpp).
+  std::vector<uint8_t> original;
+  Page page;  // its layout when patched (RestoreHud reads the check block through it)
 };
 
 // The QTE textures' replacement pictures show these keys for these binds.
@@ -827,12 +831,13 @@ void PatchPadPrompts(const PPCContext& ctx, uint8_t* base, bool playstation) {
 // Called on every button-font draw while keyboard and mouse are on (keyboard_prompts.cpp), with
 // the key each bind shows ("Space", "F", "LMB"). Once a second it checks each HUD texture:
 // loaded, and not yet patched with these keys (or reloaded since), it gets the key glyphs.
+std::chrono::steady_clock::time_point g_hud_next{};  // PatchHud's next look (RestoreHud brings it forward)
+
 void PatchHud(const PPCContext& ctx, uint8_t* base, const std::function<std::string(const char*)>& key_for) {
   if (!REXCVAR_GET(key_glyphs)) return;
-  static auto next = std::chrono::steady_clock::time_point{};
   const auto now = std::chrono::steady_clock::now();
-  if (now < next) return;
-  next = now + std::chrono::seconds(1);
+  if (now < g_hud_next) return;
+  g_hud_next = now + std::chrono::seconds(1);
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_images.empty()) return;
   for (HudTexture& t : HudTextures()) {
@@ -849,10 +854,12 @@ void PatchHud(const PPCContext& ctx, uint8_t* base, const std::function<std::str
       const auto it = g_images.find(key);
       images.push_back(it == g_images.end() ? nullptr : &it->second);
     }
-    if (t.object == object && t.data == p.data && t.keys == keys) {
+    bool ours = false;  // our keys are on it (perhaps other keys)
+    if (t.object == object && t.data == p.data && !t.keys.empty()) {
       uint8_t blk[16];
       ReadBlock(base, p, t.check_x, t.check_y, blk);
-      if (std::memcmp(blk, t.check, 16) == 0) continue;  // still ours
+      ours = std::memcmp(blk, t.check, 16) == 0;
+      if (ours && t.keys == keys) continue;  // still ours, with these keys
     }
     if (format != 0x14 || p.width != t.width || p.height != t.height ||
         !Readable(p.data + p.blocks_wide * 16 * (p.height / 4) - 1)) {
@@ -865,6 +872,8 @@ void PatchHud(const PPCContext& ctx, uint8_t* base, const std::function<std::str
       }
       continue;
     }
+    const uint32_t bytes = p.blocks_wide * 16 * (p.height / 4);
+    if (!ours) t.original.assign(base + p.data, base + p.data + bytes);  // the game's own, for RestoreHud
     bool whole = false;
     if (t.whole) {
       const Image& img = WholeImage(t.whole);
@@ -884,6 +893,7 @@ void PatchHud(const PPCContext& ctx, uint8_t* base, const std::function<std::str
       }
     }
     if (!whole && t.all_keys && std::find(images.begin(), images.end(), nullptr) != images.end()) {
+      if (!ours) t.original.clear();  // nothing drawn: nothing to give back
       continue;  // a key without a glyph: the whole prompt stays the controller's
     }
     for (size_t i = 0; !whole && i < t.badges.size(); ++i) {
@@ -896,9 +906,38 @@ void PatchHud(const PPCContext& ctx, uint8_t* base, const std::function<std::str
     ReadBlock(base, p, t.check_x, t.check_y, t.check);
     t.object = object;
     t.data = p.data;
+    t.page = p;
     t.keys = keys;
     REXLOG_INFO("key_glyphs: {} {} keys {}", t.name, whole ? "replaced by its 3D picture for" : "badges drawn as", keys);
   }
+}
+
+// Auto input, a controller in use again (keyboard_prompts.cpp, each controller poll): each HUD
+// texture that still has our keys on it gets the game's own bytes back, and the next PatchHud
+// (when the keyboard is used again) draws them afresh. A texture the game has reloaded or let
+// go of since (its check block isn't ours) is left alone: writing there could hit other data.
+void RestoreHud(uint8_t* base) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  bool any = false;
+  for (HudTexture& t : HudTextures()) {
+    if (t.original.empty()) continue;
+    const uint32_t size = uint32_t(t.original.size());
+    bool ours = false;
+    if (t.data && t.page.data == t.data && Readable(t.data) && Readable(t.data + size - 1)) {
+      uint8_t blk[16];
+      ReadBlock(base, t.page, t.check_x, t.check_y, blk);
+      ours = std::memcmp(blk, t.check, 16) == 0;
+    }
+    if (ours) {
+      std::memcpy(base + t.data, t.original.data(), size);
+      REXLOG_INFO("key_glyphs: {} shows the controller's buttons again", t.name);
+      any = true;
+    }
+    t.original.clear();
+    t.object = t.data = 0;
+    t.keys.clear();
+  }
+  if (any) g_hud_next = {};
 }
 
 // Development (--prompt_trace): a texture's top mip to logs/<name>.tga, to see how a HUD image

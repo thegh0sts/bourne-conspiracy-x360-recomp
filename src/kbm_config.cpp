@@ -10,10 +10,11 @@
 // with keyboard and mouse ticked, a second Coalesced.ini in game\BourneGame\KeyboardMouse with
 // the keyboard-and-mouse changes on top, padded to the same size as the game's own since
 // Xbox360TOC.txt lists one size. This file mounts that folder as its own read-only device and,
-// only with --mnk_mode=true, links the game's BourneGame\Config\Xenon\Cooked folder (which
-// holds nothing else the game reads) to it. The link is on the folder, not the file: the
-// runtime opens a file by resolving its folder through the links and then looking the name up
-// in that folder. Links are resolved repeatedly, so a path through game:\ or d:\ first becomes
+// only with --mnk_mode=true (and not in Auto input, --input_auto: input_mode.cpp), links the
+// game's BourneGame\Config\Xenon\Cooked folder (which holds nothing else the game reads) to
+// it. The link is on the folder, not the file: the runtime opens a file by resolving its
+// folder through the links and then looking the name up in that folder. Links are resolved
+// repeatedly, so a path through game:\ or d:\ first becomes
 // \Device\Harddisk0\Partition1\BourneGame\..., which the link below then matches.
 
 #include "kbm_config.h"
@@ -38,6 +39,11 @@ constexpr const char* kFile = "Coalesced.ini";
 void Mount(rex::Runtime* runtime, const std::filesystem::path& game_data_root) {
   if (!runtime || !runtime->file_system() || game_data_root.empty()) return;
   if (!rex::cvar::Query<bool>("mnk_mode")) return;
+  if (rex::cvar::Query<bool>("input_auto")) {
+    // Auto input (input_mode.cpp): controllers too, so the game's own config, made for them.
+    REXLOG_INFO("Keyboard and mouse: Auto input, the game's own config");
+    return;
+  }
 
   const std::filesystem::path folder = std::filesystem::absolute(game_data_root / kFolder);
   std::error_code ec;

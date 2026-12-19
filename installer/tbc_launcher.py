@@ -61,9 +61,12 @@ TAB_OFF, TAB_OFF_HOVER = "#0f141d", "#1a2230"
 GAME_VERSION = "0.4.2"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
-# The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), or keyboard and
-# mouse (controllers off: --input_backend none). Saved as the choice, with "kbm" following it.
-INPUT_DEVICES = ["Controller", "Keyboard and mouse"]
+# The Controls tab's input device: a controller (Xbox or PlayStation, its buttons shown to match), keyboard and
+# mouse (controllers off: --input_backend none, and a config made for the mouse), or Auto: both at once, the prompts
+# and the keyboard's handling following the one used last (--input_auto, src/input_mode.cpp; the game's own config).
+# Saved as the choice, with "kbm" (keyboard and mouse alone) and "auto_input" following it.
+AUTO_DEVICE, PAD_DEVICE, KBM_DEVICE = "Auto", "Controller", "Keyboard and mouse"
+INPUT_DEVICES = [AUTO_DEVICE, PAD_DEVICE, KBM_DEVICE]
 FPS_COUNTER = ["Off", "FPS", "Detailed (GPU, CPU, memory)"]
 # The game's languages: the runtime's user_language, an XLanguage id. The retail disc has the first five, the Russian
 # disc English and Russian (tbc_installer.SUPPORTED_DISCS; its build reads Coalesced.RUS at 12, editions/README.md).
@@ -507,6 +510,7 @@ DEFAULTS = {
     # Controller: fight attacks on the triggers (RT light, LT heavy) instead of X / Y.
     "trigger_attacks": False,
     "kbm": False,  # follows input_device (collect, load_settings)
+    "auto_input": False,  # likewise
     "input_device": "Controller",
     "kbm_aim_assist": False,  # the game's sticky aim with keyboard and mouse on (always on without)
     "mouse_sensitivity": 100,
@@ -550,8 +554,9 @@ def load_settings():
         s["render_threads"] = "Auto"
     s.pop("render_thread", None)
     if stored.get("input_device") not in INPUT_DEVICES:  # 0.3.6 and earlier: a "Keyboard and mouse" tick box
-        s["input_device"] = INPUT_DEVICES[1] if s.get("kbm") else INPUT_DEVICES[0]
-    s["kbm"] = s["input_device"] == INPUT_DEVICES[1]
+        s["input_device"] = KBM_DEVICE if s.get("kbm") else PAD_DEVICE
+    s["kbm"] = s["input_device"] == KBM_DEVICE
+    s["auto_input"] = s["input_device"] == AUTO_DEVICE
     s.pop("mouse_attacks", None)  # was an option; now always on with keyboard and mouse
     s["mouse_sensitivity"] = min(400, max(10, int(s.get("mouse_sensitivity", 100))))  # slider was 10-1000
     try:
@@ -1486,32 +1491,47 @@ def game_cvars(s, screen=None) -> dict:
     c["speakers"] = SPEAKERS_CVAR.get(s.get("speakers"), "auto")
     c["dialogue_boost"] = bool(s.get("dialogue_boost"))
     c["background_mute"] = bool(s.get("background_mute", True))
-    kbm = bool(s.get("kbm"))
+    kbm = bool(s.get("kbm"))  # keyboard and mouse alone
+    auto = bool(s.get("auto_input")) and not kbm  # Auto: keyboard and mouse and controllers together
+    mouse = kbm or auto  # the keyboard and mouse driver is on
     # Fight prompts show light / heavy attack on RT / LT (R2 / L2) instead of X / Y (keyboard_prompts.cpp), to
-    # match the trigger bindings written to Xe-BourneInput.ini.
+    # match the trigger bindings written to Xe-BourneInput.ini. In Auto it decides the controller's fight attacks;
+    # unticked, the mouse buttons attack while the keyboard is in use (src/input_mode.cpp).
     c["pad_trigger_attacks"] = bool(s.get("trigger_attacks")) and not kbm
     # Keyboard and mouse only: no controller driver. The config this mode writes (fight attacks off X / Y and onto
     # the triggers, 6x camera turn rates for mouse look) would make a controller misbehave, and the prompts show keys.
+    # Auto keeps the controllers and the game's own config.
     c["input_backend"] = "none" if kbm else "sdl"
-    c["mnk_mode"] = kbm
-    c["mnk_mouse"] = kbm
+    c["mnk_mode"] = mouse
+    c["mnk_mouse"] = mouse
+    c["input_auto"] = auto
     sens = int(s.get("mouse_sensitivity", 100)) / 100
-    c["mnk_sensitivity"] = sens if kbm else 1.0
+    c["mnk_sensitivity"] = sens if mouse else 1.0
     # Mouse movement starts just past the game's stick dead zone (the value written to Xe-BourneInput.ini), so slow
     # aiming isn't swallowed by it. Needs SDK patch 0004; a stock SDK ignores it.
-    c["mnk_mouse_deadzone"] = int(s["deadzone"]) / 100 if kbm else 0.0
+    c["mnk_mouse_deadzone"] = int(s["deadzone"]) / 100 if mouse else 0.0
     # Mouse look: the sensitivity slider's 100% is 2.0 (0.022 degrees a count x 2); aiming (over the shoulder, from
     # cover) a percentage of it; the full-stick turn rate the camera edit gives the game (65 degrees a second x the
     # factor); direct: the mouse's movement goes straight into the camera's angles (unticked: a right-stick push).
-    c["mouse_look_sensitivity"] = 2 * sens if kbm else 2.0
-    c["mouse_look_aim_sensitivity"] = int(s.get("aim_sensitivity", 100)) / 100 if kbm else 1.0
-    c["mouse_look_full_rate"] = float(65 * MOUSE_RATE_FACTOR) if kbm else 390.0
+    # Auto: the game's own camera rates (no mouse edit in its config), so the stick method's full rate is the game's
+    # 65 and mouse look is always direct.
+    c["mouse_look_sensitivity"] = 2 * sens if mouse else 2.0
+    c["mouse_look_aim_sensitivity"] = int(s.get("aim_sensitivity", 100)) / 100 if mouse else 1.0
+    c["mouse_look_full_rate"] = float(65 * MOUSE_RATE_FACTOR) if kbm else 65.0 if auto else 390.0
     c["mouse_look_direct"] = bool(s.get("mouse_look_direct", True)) or not kbm
     c["mouse_look"] = bool(s.get("mouse_look", True)) or not kbm
-    c["mouse_look_invert_y"] = bool(s.get("mouse_invert")) and kbm  # mouse up looks down (src/mouse_look.cpp)
+    c["mouse_look_invert_y"] = bool(s.get("mouse_invert")) and mouse  # mouse up looks down (src/mouse_look.cpp)
+    # Auto: the config's camera smoothing is the stick's (0.2 x Stick camera smoothing, as _edit_camera_for_stick
+    # writes it); while keyboard and mouse is in use mouse_look.cpp scales the active smoother's SmoothTime to Mouse
+    # camera smoothing. auto_camera_smooth_time is the config's value of most smoothers (to find the field).
+    stick_pct = int(s.get("stick_smoothing", 100))
+    stick_f = max(stick_pct / 100, MIN_SMOOTHING) if stick_pct != 100 else 1.0
+    mouse_f = max(int(s.get("mouse_smoothing", 10)) / 100, MIN_SMOOTHING)
+    c["auto_camera_smooth_time"] = float(f"{0.2 * stick_f:g}")
+    c["auto_mouse_smoothing"] = round(mouse_f / stick_f, 6) if auto else 1.0
     # Fight prompts show light / heavy attack as [LMB] / [RMB] (keyboard_prompts.cpp), to match the trigger bindings.
-    c["keyboard_mouse_attacks"] = kbm
-    if kbm:
+    c["keyboard_mouse_attacks"] = mouse
+    if mouse:
         for name, keys in kbm_binds(s).items():
             c[name] = keys or "F24"  # unbound: park it on a key keyboards don't have (empty = the SDK's default)
     return c
@@ -1585,7 +1605,8 @@ _DISPLAY_CVARS = ("aspect_ratio", "fullscreen", "fullscreen_exclusive", "resolut
                   "video_mode_height", "window_width", "window_height")
 _INPUT_CVARS = ("input_backend", "mnk_mode", "mnk_mouse", "mnk_sensitivity", "mnk_mouse_deadzone",
                 "mouse_look_sensitivity", "mouse_look_aim_sensitivity", "mouse_look_full_rate", "mouse_look_direct",
-                "mouse_look", "mouse_look_invert_y", "keyboard_mouse_attacks", "pad_trigger_attacks")
+                "mouse_look", "mouse_look_invert_y", "keyboard_mouse_attacks", "pad_trigger_attacks", "input_auto",
+                "auto_camera_smooth_time", "auto_mouse_smoothing")
 LAUNCHER_CVARS = {
     "monitor": ("monitor",),
     "display_mode": _DISPLAY_CVARS,
@@ -1613,6 +1634,8 @@ LAUNCHER_CVARS = {
     "aim_sensitivity": ("mouse_look_aim_sensitivity",),
     "mouse_look": ("mouse_look",),
     "mouse_look_direct": ("mouse_look_direct",),
+    "mouse_smoothing": ("auto_camera_smooth_time", "auto_mouse_smoothing"),
+    "stick_smoothing": ("auto_camera_smooth_time", "auto_mouse_smoothing"),
 }
 # Launcher settings touched since the last Play (module level: kept when the window is drawn again in another
 # language), and whether "Use the launcher's settings" asked for all of them to be written at the next Play.
@@ -1634,7 +1657,7 @@ CVAR_GROUPS = [
      "window_width", "window_height"),
     ("input_backend", "mnk_mode", "mnk_mouse", "mnk_sensitivity", "mnk_mouse_deadzone", "mouse_look_sensitivity",
      "mouse_look_aim_sensitivity", "mouse_look_full_rate", "mouse_look_direct", "mouse_look", "mouse_look_invert_y",
-     "keyboard_mouse_attacks", "pad_trigger_attacks"),
+     "keyboard_mouse_attacks", "pad_trigger_attacks", "input_auto", "auto_camera_smooth_time", "auto_mouse_smoothing"),
 ]
 
 
@@ -2856,11 +2879,13 @@ class SettingsView(tk.Frame):
         # Controls ------------------------------------------------------------
         page = self._settings_page("Controls")
         # One choice of input device (27 Nov): only its settings are shown. Keyboard and mouse switches the
-        # controllers off (input_backend none, and a config made for the mouse), so it's either one or the other.
+        # controllers off (input_backend none, and a config made for the mouse); Auto (19 Dec) takes both, with the
+        # controller's config, and shows both groups.
         self._section(page, "Input")
         self._choice(page, "input_device", "Input device", INPUT_DEVICES,
-                     desc="Controller works with Xbox and PlayStation controllers, with the buttons shown to match. KBM "
-                          "(keyboard and mouse) turns controllers off.")
+                     desc="Auto takes a controller and the keyboard and mouse together, the prompts following the one "
+                          "you used last. Controller works with Xbox and PlayStation controllers, with the buttons "
+                          "shown to match. Keyboard and mouse turns controllers off.")
         pad = self._group(page)
         self._section(pad, "Controller")
         self._slider(pad, "deadzone", "Stick dead zone (%)", 5, 40, 1)
@@ -2872,20 +2897,22 @@ class SettingsView(tk.Frame):
         self._slider(pad, "vibration_strength", "Controller vibration (%, 0 = off)", 0, 100, 5)
         self._section(pad, "Fighting")
         self._toggle(pad, "trigger_attacks", "Fight attacks on the triggers",
-                     "RT light, LT heavy, instead of X and Y; the prompts follow.")
+                     "RT light, LT heavy, instead of X and Y; the prompts follow. With Auto, only the controller's: "
+                     "the mouse buttons attack either way.")
         kbm = self._group(page)
         self._section(kbm, "Keyboard and mouse")
         row = self._row(kbm, "Keyboard and mouse map",
                         "The layout is fixed: the prompts and the key images in the game are drawn for it.")
         self._buttons_in(row, [(tr("Key binds"), self.show_keys)])
-        self._toggle(kbm, "mouse_look", "Mouse turns the camera directly (mouse look)")
+        alone = lambda: self.vars["input_device"].get() == KBM_DEVICE  # settings of keyboard and mouse alone's config
+        self._toggle(kbm, "mouse_look", "Mouse turns the camera directly (mouse look)", shown=alone)
         self._toggle(kbm, "mouse_look_direct", "Direct (1:1)",
                      "The mouse's movement goes straight into the camera's angles. Disabled: it's turned into a "
-                     "right-stick push.", shown=lambda: self.vars["mouse_look"].get())
+                     "right-stick push.", shown=lambda: self.vars["mouse_look"].get() and alone())
         self.vars["mouse_look"].trace_add("write", lambda *_: self._show_rows("mouse_look_direct"))
         self._toggle(kbm, "kbm_aim_assist", "Aim assist",
                      "The game's sticky aim, made for a controller: the reticle sticking to a target while you strafe. "
-                     "Off by default with keyboard and mouse.")
+                     "Off by default with keyboard and mouse.", shown=alone)
         self._section(kbm, "Sensitivity")
         self._slider(kbm, "mouse_sensitivity", "Mouse sensitivity (%)", 10, 400, 5)
         self._slider(kbm, "aim_sensitivity", "Aiming sensitivity (% of mouse)", 20, 200, 5,
@@ -3151,14 +3178,20 @@ class SettingsView(tk.Frame):
         return holder
 
     def _input_device_changed(self, picked=False):
-        """Show only the chosen input device's settings. KBM picked: mouse look and Direct (1:1) start enabled, as
-        the defaults, whatever they were left at."""
-        kbm = self.vars["input_device"].get() == INPUT_DEVICES[1]
-        if kbm and picked:
+        """Show only the chosen input device's settings, both groups for Auto. KBM picked: mouse look and Direct
+        (1:1) start enabled, as the defaults, whatever they were left at. Auto's mouse look is always on and direct
+        (its config keeps the game's camera rates), and its aim assist is the game's: those rows are hidden. Its
+        mouse camera smoothing is set in the game while the keyboard is in use (src/mouse_look.cpp)."""
+        device = self.vars["input_device"].get()
+        if device == KBM_DEVICE and picked:
             self.vars["mouse_look"].set(True)
             self.vars["mouse_look_direct"].set(True)
-        (self.kbm_group if kbm else self.pad_group).frame.grid()
-        (self.pad_group if kbm else self.kbm_group).frame.grid_remove()
+        for group, wanted in ((self.pad_group, device != KBM_DEVICE), (self.kbm_group, device != PAD_DEVICE)):
+            if wanted:
+                group.frame.grid()
+            else:
+                group.frame.grid_remove()
+        self._show_rows("mouse_look", "mouse_look_direct", "kbm_aim_assist")
 
     # search, saving -------------------------------------------------------
     def _search_box(self, parent):
@@ -3425,7 +3458,8 @@ class SettingsView(tk.Frame):
     def collect(self):
         for k, v in self.vars.items():
             self.s[k] = v.get()
-        self.s["kbm"] = self.s.get("input_device") == INPUT_DEVICES[1]  # what the rest of the launcher reads
+        self.s["kbm"] = self.s.get("input_device") == KBM_DEVICE  # what the rest of the launcher reads
+        self.s["auto_input"] = self.s.get("input_device") == AUTO_DEVICE
         return self.s
 
     def check_achievements(self):

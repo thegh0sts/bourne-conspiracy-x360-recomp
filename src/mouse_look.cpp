@@ -42,6 +42,14 @@
 // (PlayerInput.LookRightScale grows while the stick is held). The smoother still applies (the
 // launcher's Mouse camera smoothing). The right stick isn't touched, so keys bound to it still
 // work.
+//
+// Auto input (input_mode.cpp): one config for both devices, so the camera smoothers' SmoothTime
+// is the controller's (the game's 0.2 times Stick camera smoothing). While keyboard and mouse is
+// in use the active smoother's SmoothTime is set to that times --auto_mouse_smoothing (the
+// launcher: Mouse camera smoothing / Stick camera smoothing), and back while a controller is.
+// Where a smoother keeps it is found once, as the float equal to --auto_camera_smooth_time
+// ("mouse_look: Auto smoothing: SmoothTime at +X"); each smoother's own value is noted the first
+// time it's seen (some are 0 or 0.01 in the config) and scaled from that.
 
 #include "generated/default/tbc_pch.h"
 
@@ -61,6 +69,7 @@
 #include <rex/runtime.h>
 #include <rex/system/xmemory.h>
 
+#include "input_mode.h"
 #include "prompts.h"
 
 REXCVAR_DEFINE_BOOL(mouse_look, true, "Input",
@@ -84,6 +93,12 @@ REXCVAR_DEFINE_DOUBLE(mouse_look_aim_sensitivity, 1.0, "Input",
                       "Mouse look: sensitivity while aiming (over the shoulder, shooting from cover), "
                       "times mouse_look_sensitivity")
     .range(0.1, 4.0);
+REXCVAR_DEFINE_DOUBLE(auto_camera_smooth_time, 0.2, "Input",
+                      "Auto input: most camera smoothers' SmoothTime as the config has it (the game's 0.2 times the "
+                      "stick camera smoothing), to find where a smoother keeps it");
+REXCVAR_DEFINE_DOUBLE(auto_mouse_smoothing, 1.0, "Input",
+                      "Auto input: while keyboard and mouse is in use, the camera smoother's SmoothTime is the "
+                      "config's times this (1: unchanged)");
 REXCVAR_DEFINE_DOUBLE(mouse_look_full_rate, 390.0, "Input",
                       "Mouse look: the camera's turn rate at full stick, degrees a second (the "
                       "launcher sets the game's YawSpeed / PitchSpeed to match)")
@@ -264,6 +279,65 @@ float LoadF(const uint8_t* base, uint32_t addr) {
   return f;
 }
 
+// Auto input: the active smoother's SmoothTime for the device in use (see the top of the file).
+int g_smooth_at = -1;                                     // SmoothTime's offset in a smoother
+bool g_smooth_lost = false;                               // not found: left alone
+uint32_t g_smooth_world = 0;                              // GWorld the noted values belong to
+std::unordered_map<uint32_t, uint32_t> g_smooth_config;   // smoother -> its SmoothTime as loaded (bits)
+std::unordered_map<uint32_t, int> g_smooth_tried;         // smoothers looked through for it
+void AutoSmoothing(const PPCContext& ctx, uint8_t* base) {
+  const double ratio = REXCVAR_GET(auto_mouse_smoothing);
+  if (ratio == 1.0 || g_smooth_lost) return;
+  const uint32_t smoother = Smoother(ctx, base);
+  if (!smoother) return;
+  const uint32_t world = Load32(base, 0x8365F5E0);  // GWorld: a new level's smoothers are new objects
+  if (world != g_smooth_world) {
+    g_smooth_world = world;
+    g_smooth_config.clear();
+  }
+  if (g_smooth_at < 0) {
+    if (g_smooth_tried.count(smoother)) return;  // this one has no SmoothTime we know (0 or 0.01): wait for another
+    g_smooth_tried.emplace(smoother, 0);
+    const float want = float(REXCVAR_GET(auto_camera_smooth_time));
+    int found = -1, matches = 0;
+    for (int o = 0x3C; o < 0x100; o += 4) {
+      if (o >= 0x44 && o < 0x50) continue;  // SmoothedOrbitRotation
+      const float v = LoadF(base, smoother + o);
+      if (want > 0.0f && std::fabs(v - want) <= want * 1e-4f) {
+        if (found < 0) found = o;
+        ++matches;
+      }
+    }
+    if (matches == 1) {
+      g_smooth_at = found;
+      REXLOG_INFO("mouse_look: Auto smoothing: SmoothTime at +{:X} ({} in {:08X}); x{:.3g} with keyboard and mouse",
+                  found, want, smoother, ratio);
+    } else if (g_smooth_tried.size() >= 8) {
+      g_smooth_lost = true;
+      REXLOG_WARN("mouse_look: Auto smoothing: SmoothTime ({}) not found in 8 smoothers ({} matches in the last); "
+                  "the controller's smoothing stays for both", want, matches);
+      return;
+    } else {
+      return;
+    }
+  }
+  auto it = g_smooth_config.find(smoother);
+  if (it == g_smooth_config.end()) it = g_smooth_config.emplace(smoother, Load32(base, smoother + g_smooth_at)).first;
+  float config;
+  std::memcpy(&config, &it->second, 4);
+  if (!(config > 0.0f && config < 10.0f)) return;  // 0 (no smoothing) or not a time: left alone
+  const float want = tbc::input::KeyboardActive() ? float(config * ratio) : config;
+  uint32_t bits;
+  std::memcpy(&bits, &want, 4);
+  if (Load32(base, smoother + g_smooth_at) == bits) return;
+  Store32(base, smoother + g_smooth_at, bits);
+  static int logged = 0;
+  if (logged++ < 16) {
+    REXLOG_INFO("mouse_look: Auto smoothing: smoother {:08X} SmoothTime {} ({})", smoother, want,
+                want == config ? "controller" : "keyboard and mouse");
+  }
+}
+
 // --mouse_look_probe: where the camera keeps its orbit. Logs, with the right stick: the player
 // input's CurrentControlRotation (+0x180), the smoother's SmoothedOrbitRotation (+0x44), the
 // camera state's CameraStrategyResult (strategy +0xE4 -> +0x3C, 64 bytes) and the camera's
@@ -354,11 +428,13 @@ void MouseLook(const PPCContext& ctx, uint8_t* base, uint32_t state) {
     g_carry_yaw = g_carry_pitch = 0.0;
     return;
   }
+  if (tbc::input::AutoMode() && FindPlayer(ctx, base)) AutoSmoothing(ctx, base);
   const auto now = std::chrono::steady_clock::now();
   double dt = std::chrono::duration<double>(now - g_last).count();
   g_last = now;
   float dx = 0, dy = 0;
   const bool moved = rex::input::mnk::ConsumeMouseDelta(&dx, &dy);
+  if (moved) tbc::input::UsedKeyboardMouse();  // Auto input: the SDK doesn't see this movement as pad state
   if (!moved && g_carry_yaw == 0.0 && g_carry_pitch == 0.0) return;
   if (dt > 0.1) g_carry_yaw = g_carry_pitch = 0.0;  // a long gap (loading): drop what was left
   dt = std::clamp(dt, 0.004, 0.1);  // one poll's time; a long gap (loading) isn't a slow move

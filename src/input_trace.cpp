@@ -21,6 +21,7 @@
 #include <rex/logging.h>
 #include <rex/runtime.h>
 
+#include "input_mode.h"
 #include "kbm_move.h"
 #include "scene_feed.h"
 #include "prompts.h"
@@ -100,6 +101,7 @@ extern "C" REX_FUNC(sub_823213D8) {
     return;
   }
   tbc::qte::OnControllerState(base, state);
+  tbc::input::OnControllerState(base, state);  // Auto input: fight attacks on the mouse buttons (not during QTEs)
   tbc::kbm_move::OnControllerState(base, state);  // after the QTEs, which want the full push
   tbc::prompts::PatchHudTextures(ctx, base);
   tbc::camera::MouseLook(ctx, base, state);

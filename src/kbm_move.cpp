@@ -13,7 +13,8 @@
 // --kbm_move_min up to 100%; it starts at --kbm_move_speed and stays where it's left. Sprinting
 // (Shift, the right shoulder) is always full speed. Left alone: a controller's stick (anything
 // between 0 and full), menus and the title screen (the menus step on the stick), and the
-// quick-time events, which qte.cpp reads before this. Keyboard and mouse only (--mnk_mode).
+// quick-time events, which qte.cpp reads before this. Keyboard and mouse only (--mnk_mode; in Auto input,
+// while keyboard and mouse was used last, so a controller's straight full push isn't slowed: input_mode.cpp).
 // Each notch shows the speed on screen for a moment (osd.cpp; native renderer). In the first
 // mission, once the game's movement tutorial ("Use ... to move and ... to look around") has gone,
 // a hint says the wheel sets the speed, for about five seconds (the renderer shows a message for
@@ -31,6 +32,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+#include "input_mode.h"
 #include "osd.h"
 #include "prompts.h"
 
@@ -59,16 +61,7 @@ Clock::time_point g_hint_until{}, g_hint_next{};
 constexpr const char* kHintTitle = "Keyboard and mouse";
 constexpr const char* kHint = "Use scroll wheel to control speed";
 
-bool KeyboardOn() {
-  static Clock::time_point next{};
-  static bool on = false;
-  const auto now = Clock::now();
-  if (now >= next) {
-    on = rex::cvar::Query<bool>("mnk_mode");
-    next = now + std::chrono::milliseconds(500);
-  }
-  return on;
-}
+bool KeyboardOn() { return tbc::input::KeyboardActive(); }
 
 int Speed() {
   int s = g_speed.load();
@@ -89,7 +82,8 @@ bool KeyValue(int16_t v) { return v == 0 || v == kFull || v == -kFull; }
 }  // namespace
 
 void OnWheel(int32_t scroll_y) {
-  if (!KeyboardOn() || scroll_y == 0) return;
+  if (!rex::cvar::Query<bool>("mnk_mode") || scroll_y == 0) return;
+  tbc::input::UsedKeyboardMouse();  // Auto: the wheel is the keyboard and mouse's
   const int total = g_wheel.fetch_add(scroll_y) + scroll_y;
   const int notches = total / 120;  // rex::ui::MouseEvent::kScrollPerDetent
   if (notches == 0) return;

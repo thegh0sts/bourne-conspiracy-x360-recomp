@@ -11,11 +11,12 @@
 // that way is estimated (9 px a character for the HUD font, 28 px for a button).
 // DrawString's return value is not the width.
 //
-// With keyboard and mouse on (--mnk_mode, ticked in the launcher), each button character is
-// drawn instead as the key bound to that button, in the game's own HUD font, e.g. "[F]". The
-// binds are the runtime's keybind_* settings, the ones the launcher's Edit keys... writes, so
-// a rebind shows up in the prompts at once. Characters we don't know stay as they are (the
-// trace logs them), and so does everything with a controller.
+// With keyboard and mouse in use (--mnk_mode, ticked in the launcher; in Auto input, while
+// keyboard and mouse was used last: input_mode.cpp), each button character is drawn instead
+// as the key bound to that button, in the game's own HUD font, e.g. "[F]". The binds are the
+// runtime's keybind_* settings, the ones the launcher's Edit keys... writes, so a rebind shows
+// up in the prompts at once. Characters we don't know stay as they are (the trace logs them),
+// and so does everything with a controller.
 //
 // The keys themselves are fixed: they are the player's binds (keybind_*, from the launcher)
 // and this file never changes them. Each prompt shows the key bound to its button. Menus are
@@ -61,6 +62,7 @@
 
 #include <rex/input/pad_style.h>
 
+#include "input_mode.h"
 #include "prompts.h"
 
 REXCVAR_DEFINE_STRING(pad_prompts, "auto", "Input",
@@ -178,7 +180,7 @@ struct State {
   std::unordered_map<std::string, uint32_t> strings;     // label -> UTF-16 copy in guest memory
   std::unordered_map<std::string, std::string> keynames;  // like labels: the key's own name
   std::unordered_map<std::string, std::string> labels;   // bind setting + screen -> label
-  bool keyboard_mode = false;                            // --mnk_mode
+  bool keyboard_mode = false;                            // keyboard and mouse in use (input_mode.cpp)
   std::chrono::steady_clock::time_point settings_read{};
   std::chrono::steady_clock::time_point menu_seen{};
   std::chrono::steady_clock::time_point title_seen{};  // "PRESS START (" drawn
@@ -319,15 +321,16 @@ void NoteNavigation(const uint8_t* base, uint32_t text) {
 }
 std::atomic<int64_t> g_menu_until{0};   // steady_clock ticks: a menu's button bar on screen until then
 
-// Binds and --mnk_mode are read again every half second, so a change made while the game
-// runs (the runtime's settings overlay) shows up in the labels.
+// Binds are read again every half second, so a change made while the game runs (the
+// runtime's settings overlay) shows up in the labels. Whether the keyboard is in use is asked
+// each time: in Auto input it follows the device used last (input_mode.cpp).
 void Refresh(State& s, std::chrono::steady_clock::time_point now) {
   if (now - s.settings_read > kRecent) {
     s.labels.clear();
     s.keynames.clear();
-    s.keyboard_mode = rex::cvar::Query<bool>("mnk_mode");
     s.settings_read = now;
   }
+  s.keyboard_mode = tbc::input::KeyboardActive();
 }
 
 // The key a prompt shows for this button ("F", "LMB", "Return").
@@ -421,6 +424,7 @@ uint32_t CharFor(const std::string& key);                             // key_gly
 void PatchHud(const PPCContext& ctx, uint8_t* base,
               const std::function<std::string(const char*)>& key_for);  // key_glyphs.cpp
 void PatchPadPrompts(const PPCContext& ctx, uint8_t* base, bool playstation);  // key_glyphs.cpp
+void RestoreHud(uint8_t* base);                                       // key_glyphs.cpp
 }
 
 namespace tbc::menu_quit {
@@ -581,6 +585,9 @@ void PatchHudTextures(const PPCContext& ctx, uint8_t* base) {
     // A controller: its own kind of button prompts (--pad_prompts: auto follows the pad).
     // With no pad connected (one unplugged before the next is plugged in) the last pad's
     // buttons stay, so swapping pads switches the prompts once rather than via Xbox's.
+    // In Auto input the keys drawn into the HUD textures while the keyboard was in use are
+    // taken out first (the controller's buttons put back).
+    if (tbc::input::AutoMode()) tbc::glyphs::RestoreHud(base);
     static rex::input::PadStyle last_pad = rex::input::PadStyle::kXbox;
     if (const auto style = rex::input::ConnectedPadStyle(); style != rex::input::PadStyle::kNone) last_pad = style;
     const std::string mode = REXCVAR_GET(pad_prompts);
@@ -588,6 +595,9 @@ void PatchHudTextures(const PPCContext& ctx, uint8_t* base) {
     tbc::glyphs::PatchPadPrompts(ctx, base, ps);
     return;
   }
+  // Auto input, keyboard in use: the PlayStation buttons (if painted) come off first, so the
+  // keys are drawn over (and later give back) the Xbox buttons.
+  if (tbc::input::AutoMode()) tbc::glyphs::PatchPadPrompts(ctx, base, false);
   tbc::glyphs::PatchHud(ctx, base, [&s](const char* bind) -> std::string {
     static const std::unordered_map<std::string, const char*> kQte = {
         {"keybind_a@qte", "keybind_lstick_down"}, {"keybind_b@qte", "keybind_lstick_right"},

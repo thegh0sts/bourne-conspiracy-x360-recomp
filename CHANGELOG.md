@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Auto input: a controller and the keyboard and mouse together.** Needs the new SDK bundle (tbc31: SDK patch `0027-last-input-kind`) and a reinstall.
+
+### Input
+- **Input device: Auto** (launcher, Controls; first of Auto, Controller, Keyboard and mouse). Both work at once (`--input_backend sdl --mnk_mode=true --input_auto=true`), and the prompts, the key pictures in the HUD, the QTEs on W / A / S / D and the scroll-wheel move speed follow the device used last (`src/input_mode.cpp`; SDK patch 0027 reports whether keyboard and mouse or a controller gave input last, mouse look's movement and the wheel report themselves). The HUD textures get the game's own buttons back when a controller is picked up (`RestoreHud` in `src/key_glyphs.cpp`), and the PlayStation buttons come off while the keyboard is in use.
+- **Auto uses the game's own config** (no keyboard-and-mouse copy: `src/kbm_config.cpp` doesn't mount it), so a controller plays as with Controller. Mouse look is always direct there, the camera rates are the game's and aim assist stays on (the launcher hides those keyboard-only rows). Camera smoothing follows the device: the config has the controller's (Stick camera smoothing), and while keyboard and mouse is in use `src/mouse_look.cpp` sets the active camera smoother's SmoothTime to Mouse camera smoothing (`--auto_mouse_smoothing`, the ratio of the two; the field is found once by its config value, `--auto_camera_smooth_time`, logged `mouse_look: Auto smoothing: SmoothTime at +X`).
+- **Fight attacks in Auto:** with "Fight attacks on the triggers" ticked, the controller attacks on RT / LT and the mouse buttons are the same triggers. Unticked, the controller attacks on X / Y as on the Xbox 360, and while keyboard and mouse is in use and Bourne is in a fight, the mouse buttons are handed to the game as X (light) and Y (heavy) and the keys on X / Y don't attack, as with keyboard and mouse alone. "In a fight" is the player controller's PlayerFighting script state, read from its state frame (found once, logged as `input_mode: fight state ...`); not during QTEs or takedown prompts. `--input_auto_log=true` logs each change of device and of fighting.
+
 ## 0.4.2 (2026-12-19)
 
 **Fixed: restarting a checkpoint could crash the game (0.4.1).** Needs a reinstall (**Reinstall now** in the launcher): the game's code changed (`src/scripted_moves.cpp`); the SDK bundle is unchanged (tbc30).

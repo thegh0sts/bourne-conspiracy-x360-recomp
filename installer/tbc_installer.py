@@ -1005,7 +1005,9 @@ class Installer:
         # LF, as rexglue writes it back when it stamps sdk_version after codegen: with CRLF (write_text's default on
         # Windows) the manifest changed between the installer's codegen and the build's, so the build's run saw a
         # different input fingerprint and generated everything again (5.5 min on a 4-thread CPU: GitHub issue 24).
-        man.write_text(text, encoding="utf-8", newline="\n")
+        # (open(), not write_text: write_text's newline needs Python 3.10, and the Linux build image's is 3.9.)
+        with open(man, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
         self.log("Project files copied; manifest points at ../game")
 
     def sources_digest(self):

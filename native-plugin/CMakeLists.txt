@@ -51,9 +51,12 @@ endforeach()
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/prompt_glyphs.cpp.in "${_glyphs_src}")
 configure_file(${CMAKE_CURRENT_BINARY_DIR}/prompt_glyphs.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/prompt_glyphs.cpp
     COPYONLY)
-# stb_image: prompt_atlas.cpp's PNGs, and native.cpp's achievement pop-up icons (patch 0006).
-set_source_files_properties(${K}/src/gfx/prompt_atlas.cpp ${K}/src/gfx/native.cpp
+# stb_image: prompt_atlas.cpp's PNGs, and native.cpp's achievement pop-up icons (patch 0006). native.cpp also draws the
+# FPS overlay and the pop-ups with overlay_panels.h beside this file (patch 0045) and stb_truetype from ImGui.
+set_source_files_properties(${K}/src/gfx/prompt_atlas.cpp
                             PROPERTIES INCLUDE_DIRECTORIES ${REXGLUE_ROOT}/thirdparty/stb)
+set_source_files_properties(${K}/src/gfx/native.cpp PROPERTIES INCLUDE_DIRECTORIES
+                            "${REXGLUE_ROOT}/thirdparty/stb;${REXGLUE_ROOT}/thirdparty/imgui;${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(rexgpu-native SHARED
     ${K}/src/gfx/native.cpp

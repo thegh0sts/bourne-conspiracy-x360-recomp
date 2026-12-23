@@ -1,0 +1,919 @@
+tbc (from the 007 port's 0126, 24 Dec): the FPS overlay and the achievement pop-up drawn with a real font. The present
+shader drew both in pixel fonts; now overlay_panels.h (native-plugin/, not in this patch) draws them as pictures at the
+output's size and the shader only lays them over the frame (Renderer::SetPanel; their texels in a storage buffer at
+binding 2). The game's short messages (tbc_osd_message, the scroll wheel's move speed) use the pop-up's look, low in
+the middle. New in the detailed overlay: the PC's RAM and the VRAM the game could have, the render and display sizes
+and the scaling, its box's opacity (--overlay_opacity). The pop-up's place: --popup_position.
+diff --git a/src/gfx/host_stats.cpp b/src/gfx/host_stats.cpp
+index 2ca996b..d1ab27b 100644
+--- a/src/gfx/host_stats.cpp
++++ b/src/gfx/host_stats.cpp
+@@ -129,6 +129,20 @@ double ProcessMemoryMB() {
+   return 0;
+ }
+ 
++double TotalMemoryMB() {
++#if defined(_WIN32)
++  MEMORYSTATUSEX status{};
++  status.dwLength = sizeof(status);
++  if (GlobalMemoryStatusEx(&status)) return double(status.ullTotalPhys) / 1048576.0;
++#elif defined(__linux__)
++  std::ifstream f("/proc/meminfo");
++  for (std::string line; std::getline(f, line);) {
++    if (line.rfind("MemTotal:", 0) == 0) return std::strtod(line.c_str() + 9, nullptr) / 1024.0;  // kB
++  }
++#endif
++  return 0;
++}
++
+ CpuClock CpuClockMhz() {
+   CpuClock c;
+ #if defined(_WIN32)
+diff --git a/src/gfx/host_stats.h b/src/gfx/host_stats.h
+index f057ea2..777dace 100644
+--- a/src/gfx/host_stats.h
++++ b/src/gfx/host_stats.h
+@@ -39,6 +39,8 @@ double CpuProbeMicros();
+ // The process's memory in MB as the OS counts it against the app: the physical footprint on Apple platforms (what iOS
+ // and tvOS terminate an app for), resident memory (VmRSS) on Linux and Android, the working set on Windows. 0 if unknown.
+ double ProcessMemoryMB();
++// qos (0126): the machine's RAM, MB (0 where unknown).
++double TotalMemoryMB();
+ 
+ // "AC", "battery 54%", plus battery saver, the power plan and (Windows) the power mode where the OS reports them.
+ // Empty if unknown.
+diff --git a/src/gfx/native.cpp b/src/gfx/native.cpp
+index ff740f2..908ecfd 100644
+--- a/src/gfx/native.cpp
++++ b/src/gfx/native.cpp
+@@ -46,6 +46,7 @@
+ #include <rex/system/xex_module.h>
+ #include <rex/system/xmemory.h>
+ #include <rex/ui/vulkan/presenter.h>
++#include <rex/ui/window.h>
+ 
+ #include "../instr_state.h"
+ #include <rex/ui/vulkan/provider.h>
+@@ -62,6 +63,8 @@
+ #define STBI_ONLY_PNG
+ #define STBI_NO_STDIO
+ #include <stb_image.h>
++// The FPS overlay and the pop-ups (tbc 0045, from qos 0126): in our plugin's own folder, with stb_truetype from the SDK's ImGui.
++#include <overlay_panels.h>
+ #include "vk/memory_sync.h"
+ #include "vk/renderer.h"
+ 
+@@ -135,6 +138,7 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     HoldForWarmup();
+     if (InstrState* is = FindInstrState()) PublishInstr(*is, frontbuffer_width, frontbuffer_height);
+     ++frames_;
++    UpdateOutputSize(frontbuffer_width, frontbuffer_height);
+     UpdateFpsOverlay();
+     UpdateToast();
+     // tbc: --brightness (the game's setting, through the shared cvar registry; 0 if the game doesn't have it).
+@@ -619,12 +623,46 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     return m;
+   }
+ 
+-  // tbc: with --show_fps (the game's setting, read through the shared cvar registry) the present pass draws the
+-  // frame rate, counted here over half-second windows, in the top-left corner (Renderer::SetOverlay). With
+-  // --show_fps_detail too: the frame time and the slowest frame, the GPU time per frame and how busy that keeps the
+-  // GPU (the renderer's timestamp queries, turned on for it), the CPU load of the whole machine and of the game
+-  // (a share of all logical CPUs), and the game's RAM (working set) and VRAM, over a graph of the last 128 frame
+-  // times.
++  // tbc 0045 (qos 0126): the sizes the overlays are drawn for and tell: the frame as rendered, the output it's put in (the
++  // present pass's), and the picture in the window.
++  void UpdateOutputSize(uint32_t width, uint32_t height) {
++    if (!width || !height) {
++      rex::system::X_VIDEO_MODE mode;
++      rex::kernel::xboxkrnl::VdQueryVideoMode(&mode);
++      width = mode.display_width, height = mode.display_height;
++    }
++    const float scale = renderer_->render_scale(), output = renderer_->output_scale();
++    render_width_ = uint32_t(float(width) * scale + 0.5f), render_height_ = uint32_t(float(height) * scale + 0.5f);
++    out_width_ = uint32_t(float(width) * output + 0.5f), out_height_ = uint32_t(float(height) * output + 0.5f);
++    guest_width_ = width, guest_height_ = height;
++  }
++  void DisplaySize(uint32_t& width, uint32_t& height) const {
++    width = height = 0;
++    const auto* window = kernel_state_ && kernel_state_->emulator() ? kernel_state_->emulator()->display_window() : nullptr;
++    const uint32_t w = window ? window->GetActualPhysicalWidth() : 0, h = window ? window->GetActualPhysicalHeight() : 0;
++    if (!w || !h || !guest_width_ || !guest_height_) return;
++    // The frame at its own shape in the middle of the window; a few lines short of it still fills it.
++    width = std::min<uint32_t>(w, uint32_t(uint64_t(h) * guest_width_ / guest_height_));
++    height = std::min<uint32_t>(h, uint32_t(uint64_t(w) * guest_height_ / guest_width_));
++    if (w - width < 8) width = w;
++    if (h - height < 8) height = h;
++  }
++  // The launcher's words for --present_effect, and what it comes to at these sizes.
++  static std::string ScalingName(uint32_t width, uint32_t height, uint32_t shown_width, uint32_t shown_height) {
++    const std::string effect = rex::cvar::GetFlagByName("present_effect");
++    const auto alike = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) < 8; };
++    const bool same = alike(width, shown_width) && alike(height, shown_height), bigger = shown_height > height && !same;
++    if (effect == "cas") return same ? "CAS (sharpen)" : "CAS";
++    if (effect.rfind("fsr", 0) == 0) return bigger ? "FSR 1" : "FSR 1 (sharpen)";
++    return same ? "None (1:1)" : "Bilinear";
++  }
++  // tbc, 0045 (qos 0126): with --show_fps (the game's setting, read through the shared cvar registry) the frame rate, counted
++  // here over half-second windows, in the top-left corner. With --show_fps_detail too, a box (--overlay_opacity, 50 to
++  // 100, 75 when not set) with the frame time, a line of the last 128, the GPU time per frame and how busy that keeps
++  // the GPU (the renderer's timestamp queries, turned on for it), the CPU load of the whole machine and of the game (a
++  // share of all logical CPUs), the game's RAM (working set) of the machine's, its VRAM of what it could have (what's
++  // free and what it has), the sizes and how the picture is scaled, and the time. Drawn by tbc::overlay
++  // (overlay_panels.h).
+   void UpdateFpsOverlay() {
+     static const bool show = rex::cvar::Query<bool>("show_fps");
+     static const bool detail = show && rex::cvar::Query<bool>("show_fps_detail");
+@@ -635,39 +673,32 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+       fps_gpu_ns_ = GpuNs();
+       fps_cpu_ = host::ProcessCpuTimes();
+       fps_system_ = host::SystemCpuTimes();
+-    } else {
+-      const double ms = std::chrono::duration<double, std::milli>(now - fps_last_).count();
+-      fps_worst_ms_ = std::max(fps_worst_ms_, ms);
+-      if (detail) renderer_->AddFrameTime(ms);  // the frame time graph
++    } else if (detail) {
++      frame_times_.push_back(std::chrono::duration<float, std::milli>(now - fps_last_).count());
++      if (frame_times_.size() > 128) frame_times_.pop_front();
+     }
+     fps_last_ = now;
+     ++fps_frames_;
+     const double seconds = std::chrono::duration<double>(now - fps_start_).count();
+     if (seconds < 0.5) {
+-      // The clock line moves on every tenth of a second, between the half-second statistics.
+-      if (UpdateClock()) renderer_->SetOverlay(fps_last_value_, WithClock(fps_last_lines_));
++      // The clock moves on every tenth of a second, and the line with it, between the half-second statistics.
++      if (overlay_shown_ && ((detail && UpdateClock()) || overlay_height_ != out_height_)) DrawFpsOverlay(detail);
+       return;
+     }
+     const double frames = double(fps_frames_ - 1);
+-    const double fps = frames / seconds;
+-    std::vector<std::string> lines;
+-    char buf[64];
+-    if (!detail) {
+-      std::snprintf(buf, sizeof(buf), "%.0f FPS", fps);
+-      lines.emplace_back(buf);
+-    } else {
+-      std::snprintf(buf, sizeof(buf), "%.0f FPS  %.1f MS  MAX %.1f", fps, frames > 0 ? seconds * 1000.0 / frames : 0.0,
+-                    fps_worst_ms_);
+-      lines.emplace_back(buf);
++    stats_.fps = float(frames / seconds);
++    if (detail) {
++      char value[48], more[48];
++      std::snprintf(value, sizeof(value), "%.1f ms", frames > 0 ? seconds * 1000.0 / frames : 0.0);
++      stats_.frame_time = value;
++      stats_.rows.clear();
+       const uint64_t gpu_ns = GpuNs();
+       if (renderer_->gpu_timing() && frames > 0) {
+         const double busy = double(gpu_ns - fps_gpu_ns_) / 1e9;
+-        std::snprintf(buf, sizeof(buf), "GPU %.1f MS  %.0f%%", busy * 1000.0 / frames,
+-                      std::min(100.0, busy / seconds * 100.0));
+-      } else {
+-        std::snprintf(buf, sizeof(buf), "GPU --");
++        std::snprintf(value, sizeof(value), "%.0f%%", std::min(100.0, busy / seconds * 100.0));
++        std::snprintf(more, sizeof(more), "%.1f ms", busy * 1000.0 / frames);
++        stats_.rows.push_back({"GPU", value, more});
+       }
+-      lines.emplace_back(buf);
+       const host::CpuTimes cpu = host::ProcessCpuTimes();
+       const host::SystemCpu system = host::SystemCpuTimes();
+       const double cpus = std::max(1u, std::thread::hardware_concurrency());
+@@ -675,22 +706,64 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+                           (seconds * 1e6 * cpus) * 100.0;
+       const uint64_t total = system.total_us - fps_system_.total_us;
+       const double all = total ? double(system.busy_us - fps_system_.busy_us) / double(total) * 100.0 : 0.0;
+-      std::snprintf(buf, sizeof(buf), "CPU %.0f%%  GAME %.0f%%", std::min(100.0, all), std::min(100.0, game));
+-      lines.emplace_back(buf);
+-      std::snprintf(buf, sizeof(buf), "RAM %.1f GB  VRAM %.1f GB", host::ProcessMemoryMB() / 1024.0,
+-                    renderer_->VramUsedMB() / 1024.0);
+-      lines.emplace_back(buf);
++      std::snprintf(value, sizeof(value), "%.0f%%", std::min(100.0, all));
++      std::snprintf(more, sizeof(more), "game %.0f%%", std::min(100.0, game));
++      stats_.rows.push_back({"CPU", value, more});
++      const auto memory = [&](const char* name, double used, double of) {
++        std::snprintf(value, sizeof(value), of > 0 ? "%.1f" : "%.1f GB", used / 1024.0);
++        more[0] = 0;
++        if (of > 0) std::snprintf(more, sizeof(more), "/ %.1f GB", of / 1024.0);
++        stats_.rows.push_back({name, value, more});
++      };
++      memory("RAM", host::ProcessMemoryMB(), host::TotalMemoryMB());
++      double vram_available = 0.0;
++      const double vram = renderer_->VramUsedMB(&vram_available);
++      memory("VRAM", vram, vram_available);
++      const auto size = [&](const char* name, uint32_t w, uint32_t h) {
++        std::snprintf(value, sizeof(value), "%u \u00D7 %u", w, h);
++        stats_.rows.push_back({name, value, ""});
++      };
++      size("Render", render_width_, render_height_);
++      uint32_t shown_width, shown_height;
++      DisplaySize(shown_width, shown_height);
++      // The scaling always has its line (user, 24 Dec: it didn't show): without the window's size, the output's
++      // stands in for the picture's on the screen.
++      if (shown_width) size("Display", shown_width, shown_height);
++      else shown_width = out_width_, shown_height = out_height_;
++      stats_.rows.push_back({"Scaling", ScalingName(render_width_, render_height_, shown_width, shown_height), ""});
++      // tbc: and the anti-aliasing the present pass does (BOTS_GFX_SMAA, BOTS_GFX_FXAA, as the launcher sets them).
++      static const std::string aa = [] {
++        const char* smaa = std::getenv("BOTS_GFX_SMAA");
++        const char* fxaa = std::getenv("BOTS_GFX_FXAA");
++        return smaa && *smaa == '1' ? std::string("SMAA") : fxaa && *fxaa && *fxaa != '0' ? std::string("FXAA") : "Off";
++      }();
++      stats_.rows.push_back({"Anti-aliasing", aa, ""});
+       fps_gpu_ns_ = gpu_ns;
+       fps_cpu_ = cpu;
+       fps_system_ = system;
++      UpdateClock();
+     }
+-    fps_last_value_ = float(fps);
+-    fps_last_lines_ = lines;
+-    UpdateClock();
+-    renderer_->SetOverlay(fps_last_value_, WithClock(fps_last_lines_));
++    DrawFpsOverlay(detail);
+     fps_frames_ = 1;
+     fps_start_ = now;
+-    fps_worst_ms_ = 0.0;
++  }
++  void DrawFpsOverlay(bool detail) {
++    static const float opacity = [] {
++      const int32_t percent = rex::cvar::Query<int32_t>("overlay_opacity");
++      return percent <= 0 ? 0.75f : float(std::clamp(percent, 50, 100)) / 100.0f;
++    }();
++    const float scale = tbc::overlay::Painter::ScaleFor(out_height_);
++    if (detail) {
++      stats_.frame_ms.assign(frame_times_.begin(), frame_times_.end());
++      stats_.clock = fps_clock_;
++    }
++    const tbc::overlay::Picture picture = detail ? tbc::overlay::DrawStats(painter_, scale, stats_, opacity)
++                                                 : tbc::overlay::DrawFps(painter_, scale, stats_.fps);
++    const int margin = int(std::lround((detail ? 20.0f : 12.0f) * scale));
++    renderer_->SetPanel(0, 1.0f, margin, margin, uint32_t(picture.width), uint32_t(picture.height), picture.pixels.data());
++    overlay_shown_ = true;
++    overlay_height_ = out_height_;
++    overlay_bottom_ = margin + picture.height;
+   }
+   // tbc: the PC's local time under the frame rate, to a tenth of a second, as the game log writes it, so a video
+   // recording of the game can be matched to the log. True when the shown time changed.
+@@ -711,11 +784,7 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     fps_clock_ = buf;
+     return true;
+   }
+-  std::vector<std::string> WithClock(std::vector<std::string> lines) const {
+-    lines.push_back(fps_clock_);
+-    return lines;
+-  }
+-  // tbc: achievement pop-ups, drawn by the present pass (Renderer::SetToast) like the runtime's ImGui one, which the
++  // tbc: achievement pop-ups, drawn by tbc::overlay (overlay_panels.h, 0045) in place of the runtime's ImGui one, which the
+   // game turns off with this renderer (tbc_app.h). --achievement_popups=false: none. As the runtime's: each shows for
+   // 4.5 s, fading in over 0.3 s and out over the last 0.5, one after another.
+   struct PendingToast {
+@@ -749,11 +818,24 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     const float age = std::chrono::duration<float>(now - *osd_since_).count();
+     if (age >= 1.5f) {
+       osd_since_.reset();
++      if (osd_showing_) renderer_->SetPanel(1, 0.0f, 0, 0, 0, 0, nullptr);
++      osd_showing_ = false;
+       return false;
+     }
+     const float alpha = std::clamp(age > 1.1f ? (1.5f - age) / 0.4f : 1.0f, 0.001f, 1.0f);
+-    renderer_->SetToast(alpha, osd_text_, {}, nullptr, osd_title_, true);
+-    toast_showing_ = true;
++    // tbc 0045: drawn once per message (or output size) by tbc::overlay, in the pop-up's look, low in the middle.
++    const float scale = tbc::overlay::Painter::ScaleFor(out_height_);
++    const bool redraw = osd_drawn_serial_ != osd_serial_ || osd_out_height_ != out_height_ || !osd_showing_;
++    if (redraw) {
++      osd_picture_ = tbc::overlay::DrawPopup(painter_, scale, osd_title_, osd_text_, "", nullptr, 0, 0);
++      osd_drawn_serial_ = osd_serial_, osd_out_height_ = out_height_;
++    }
++    int x = 0, y = 0;
++    tbc::overlay::PlacePopup(5, scale, int(out_width_), int(out_height_), osd_picture_.width, osd_picture_.height, 0, x, y);
++    renderer_->SetPanel(1, alpha, x, y, uint32_t(osd_picture_.width), uint32_t(osd_picture_.height),
++                        redraw ? osd_picture_.pixels.data() : nullptr);
++    toast_showing_ = false;  // an achievement after it draws its own picture again
++    osd_showing_ = true;
+     return true;
+   }
+   void UpdateToast() {
+@@ -764,8 +846,9 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+       achievement = !toasts_.empty();
+     }
+     if (!achievement && UpdateOsd()) return;
++    osd_showing_ = false;
+     if (!on || !kernel_state_) {
+-      if (toast_showing_) renderer_->SetToast(0.0f, {}, {}, nullptr);
++      if (toast_showing_) renderer_->SetPanel(1, 0.0f, 0, 0, 0, 0, nullptr);
+       toast_showing_ = false;
+       return;
+     }
+@@ -797,22 +880,40 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+       }
+     }
+     if (!any) {
+-      if (toast_showing_) renderer_->SetToast(0.0f, {}, {}, nullptr);
++      if (toast_showing_) renderer_->SetPanel(1, 0.0f, 0, 0, 0, 0, nullptr);
+       toast_showing_ = false;
+       return;
+     }
++    const bool redraw = fresh || !toast_showing_ || toast_out_height_ != out_height_;
+     if (fresh || !toast_showing_) {
+-      toast_has_icon_ = LoadToastIcon(shown);
+-      toast_name_ = shown.label;
+-      toast_suffix_ = " (" + std::to_string(shown.gamerscore) + "G)";
++      // The icon beside the name (user, 24 Dec: the pop-up should show it); the log says when there isn't one.
++      if (!LoadToastIcon(shown)) {
++        toast_icon_.clear();
++        REXLOG_INFO("gfx native: achievement pop-up \"{}\" without its icon (image {}, icon file \"{}\")", shown.label,
++                    shown.image_id, bots::PathUtf8(shown.icon_path));
++      }
+     }
+     toast_showing_ = true;
++    if (redraw) {
++      const float scale = tbc::overlay::Painter::ScaleFor(out_height_);
++      toast_picture_ = tbc::overlay::DrawPopup(painter_, scale, "Achievement unlocked", shown.label,
++                                               shown.gamerscore ? std::to_string(shown.gamerscore) + "G" : "",
++                                               toast_icon_.empty() ? nullptr : toast_icon_.data(), toast_icon_width_,
++                                               toast_icon_height_);
++      toast_out_height_ = out_height_;
++    }
++    // --popup_position, 1 to 6 as PlacePopup has them; bottom right when not set.
++    static const int32_t position = rex::cvar::Query<int32_t>("popup_position");
++    int x = 0, y = 0;
++    tbc::overlay::PlacePopup(position, tbc::overlay::Painter::ScaleFor(out_height_), int(out_width_), int(out_height_),
++                             toast_picture_.width, toast_picture_.height, overlay_shown_ ? overlay_bottom_ : 0, x, y);
+     float alpha = age < 0.3f ? age / 0.3f : (age > 4.0f ? (4.5f - age) / 0.5f : 1.0f);
+     alpha = std::clamp(alpha, 0.001f, 1.0f);
+-    renderer_->SetToast(alpha, toast_name_, toast_suffix_, toast_has_icon_ ? toast_icon_.data() : nullptr);
++    renderer_->SetPanel(1, alpha, x, y, uint32_t(toast_picture_.width), uint32_t(toast_picture_.height),
++                        redraw ? toast_picture_.pixels.data() : nullptr);
+   }
+   // The icon, as the runtime finds it (rex::ui::AchievementIconCache): the achievement's icon file, icons/<image
+-  // id>.png beside the game's metadata, or the image in the title's XDBF; scaled to 44x44 as ImGui draws it (linear).
++  // id>.png beside the game's metadata, or the image in the title's XDBF.
+   bool LoadToastIcon(const rex::system::AchievementInfo& achievement) {
+     std::vector<uint8_t> bytes;
+     auto read_file = [&](const std::filesystem::path& relative) {
+@@ -836,34 +937,29 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     int w = 0, h = 0, n = 0;
+     stbi_uc* rgba = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
+     if (!rgba) return false;
+-    for (int y = 0; y < 44; ++y) {
+-      for (int x = 0; x < 44; ++x) {
+-        const float u = (x + 0.5f) * float(w) / 44.0f - 0.5f, v = (y + 0.5f) * float(h) / 44.0f - 0.5f;
+-        const int x0 = std::clamp(int(std::floor(u)), 0, w - 1), y0 = std::clamp(int(std::floor(v)), 0, h - 1);
+-        const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
+-        const float fx = std::clamp(u - std::floor(u), 0.0f, 1.0f), fy = std::clamp(v - std::floor(v), 0.0f, 1.0f);
+-        uint32_t packed = 0;
+-        for (int c = 0; c < 4; ++c) {
+-          auto at = [&](int px, int py) { return float(rgba[(py * w + px) * 4 + c]); };
+-          const float top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
+-          const float bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
+-          packed |= uint32_t(std::lround(top + (bottom - top) * fy)) << (8 * c);
+-        }
+-        toast_icon_[y * 44 + x] = packed;
+-      }
+-    }
++    toast_icon_width_ = w, toast_icon_height_ = h;
++    toast_icon_.resize(size_t(w) * h);
++    std::memcpy(toast_icon_.data(), rgba, toast_icon_.size() * 4);
+     stbi_image_free(rgba);
+     return true;
+   }
+   std::mutex toast_mutex_;
+   std::deque<PendingToast> toasts_;
+   rex::system::AchievementListenerHandle toast_listener_ = 0;
+-  bool toast_showing_ = false, toast_has_icon_ = false;
+-  std::string toast_name_, toast_suffix_;
+-  std::vector<uint32_t> toast_icon_ = std::vector<uint32_t>(44 * 44);
++  bool toast_showing_ = false;
++  std::vector<uint32_t> toast_icon_;  // RGBA8
++  int toast_icon_width_ = 0, toast_icon_height_ = 0;
++  uint32_t toast_out_height_ = 0;
++  tbc::overlay::Picture toast_picture_;
++  tbc::overlay::Painter painter_;
++  uint32_t render_width_ = 0, render_height_ = 0, out_width_ = 1920, out_height_ = 1080, guest_width_ = 0, guest_height_ = 0;
+   uint64_t osd_serial_ = ~0ull;
+   std::optional<std::chrono::steady_clock::time_point> osd_since_;
+   std::string osd_title_, osd_text_;
++  bool osd_showing_ = false;
++  uint64_t osd_drawn_serial_ = ~0ull;
++  uint32_t osd_out_height_ = 0;
++  tbc::overlay::Picture osd_picture_;
+ 
+   uint64_t GpuNs() const {
+     uint64_t ns = 0;
+@@ -871,9 +967,11 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     return ns;
+   }
+   uint64_t fps_frames_ = 0, fps_gpu_ns_ = 0;
+-  double fps_worst_ms_ = 0.0;
+-  float fps_last_value_ = 0.0f;
+-  std::vector<std::string> fps_last_lines_;
++  std::deque<float> frame_times_;  // ms, for the overlay's line
++  tbc::overlay::Stats stats_;
++  bool overlay_shown_ = false;
++  uint32_t overlay_height_ = 0;  // the output's when it was drawn
++  int overlay_bottom_ = 0;
+   std::string fps_clock_;
+   std::chrono::steady_clock::time_point fps_start_{}, fps_last_{};
+   host::CpuTimes fps_cpu_;
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+index 2db1940..a50e781 100644
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -325,6 +325,7 @@ bool Renderer::InitDrawing() {
+       // The present set's gamma ramp: one per frame. Pools may enforce these counts (Intel's Windows driver
+       // does), so every type a transient set uses has to be here.
+       {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4},
++      {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},  // tbc 0045: the present set's panels
+   };
+   pool_info.maxSets = kTransientSetCount;
+   pool_info.poolSizeCount = uint32_t(std::size(transient_sizes));
+@@ -348,6 +349,7 @@ bool Renderer::InitDrawing() {
+                                             false);
+   for (Buffer& ring : rings_) {
+     buffers = buffers && CreateBuffer(ring, kRingSize + kRingSlack, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
++                                                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |  // tbc 0045
+                                                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                                                                         VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+     ring.size = kRingSize;  // what Upload hands out; the slack is only ever read past
+diff --git a/src/gfx/vk/present.cpp b/src/gfx/vk/present.cpp
+index 4e27f7e..2073ee0 100644
+--- a/src/gfx/vk/present.cpp
++++ b/src/gfx/vk/present.cpp
+@@ -30,13 +30,13 @@ layout(set = 0, binding = 0) uniform sampler2DArray source;
+ layout(set = 0, binding = 1) uniform Gamma {
+   uvec4 ramp[64];
+   vec4 render_scale;
+-  uvec4 text[10];  // 5 lines of 32 characters
+-  uvec4 text_layout;
+-  uvec4 graph[8];
+-  uvec4 toast;           // x: opacity (float bits, 0 = none), y: name length, z: suffix length, w: 1 an icon, 2 info
+-  uvec4 toast_text[5];   // "Achievement Unlocked", the name, the suffix: ASCII, a byte each
+-  uvec4 toast_font[48];  // ProggyTiny at 10 px, ASCII 32-126: 6x10 bits each (bit y * 6 + x), 2 uints
+-  uvec4 toast_icon[484]; // 44x44 RGBA8
++  vec4 post;             // x: brightness (0 or 1: none)
++  uvec4 panel[2];        // tbc 0045: x: opacity (float bits, 0 = none), y: width, z: height, w: first texel
++  ivec4 panel_at[2];     // xy: top left, in output pixels
++};
++// tbc (0045, from qos 0123 / 0126): the panels' pictures in a storage buffer of their own: RGBA8 texels row by row.
++layout(set = 0, binding = 2, std430) readonly buffer PanelImage {
++  uint panel_image[];
+ };
+ layout(location = 0) out vec4 result;
+ 
+@@ -95,146 +95,13 @@ vec3 CatmullRom(vec2 position, vec2 size) {
+           Tap(vec2(t3.x, t3.y), size) * w3.x) * w3.y;
+ }
+ 
+-// tbc FPS counter / performance overlay: text_layout.x lines of text (up to 32 characters each, packed 4 to a uint
+-// in text[] as indices into kFont) in a 5x7 pixel font on a dark box in the top-left corner, scaled with the output
+-// height. Drawn here so it costs nothing extra and shows in exclusive / direct-flip fullscreen too (a separate overlay
+-// window can't). The first line is coloured by render_scale.w, the frame rate.
+-// Glyph(): " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.%()/:-", bit y * 5 + x of each glyph (x across, y down), bits 32-34
+-// in .y.
+-uvec2 Glyph(uint code) {
+-  // A local (not const) array: the renderer compiles with general constant-array indexing off, which a variable
+-  // index into a const array needs.
+-  uvec2 font[44] = uvec2[44](
+-      uvec2(0x00000000u, 0x0u), uvec2(0xA33AE62Eu, 0x3u), uvec2(0x884210C4u, 0x3u), uvec2(0xC444422Eu, 0x7u),
+-      uvec2(0xA304111Fu, 0x3u), uvec2(0x11F4A988u, 0x2u), uvec2(0xA3083C3Fu, 0x3u), uvec2(0xA317844Cu, 0x3u),
+-      uvec2(0x8422221Fu, 0x0u), uvec2(0xA317462Eu, 0x3u), uvec2(0x910F462Eu, 0x1u), uvec2(0x631FC62Eu, 0x4u),
+-      uvec2(0xE317C62Fu, 0x3u), uvec2(0xA210862Eu, 0x3u), uvec2(0xE318C62Fu, 0x3u), uvec2(0xC217843Fu, 0x7u),
+-      uvec2(0x4217843Fu, 0x0u), uvec2(0xA31E862Eu, 0x7u), uvec2(0x631FC631u, 0x4u), uvec2(0x8842108Eu, 0x3u),
+-      uvec2(0x9284211Cu, 0x1u), uvec2(0x52519531u, 0x4u), uvec2(0xC2108421u, 0x7u), uvec2(0x631AD771u, 0x4u),
+-      uvec2(0x639ACE31u, 0x4u), uvec2(0xA318C62Eu, 0x3u), uvec2(0x4217C62Fu, 0x0u), uvec2(0x9358C62Eu, 0x5u),
+-      uvec2(0x5257C62Fu, 0x4u), uvec2(0xE107043Eu, 0x3u), uvec2(0x0842109Fu, 0x1u), uvec2(0xA318C631u, 0x3u),
+-      uvec2(0x1518C631u, 0x1u), uvec2(0xAB5AC631u, 0x2u), uvec2(0x62A22A31u, 0x4u), uvec2(0x08422A31u, 0x1u),
+-      uvec2(0xC222221Fu, 0x7u), uvec2(0x8C000000u, 0x1u), uvec2(0x32222263u, 0x6u), uvec2(0x08210888u, 0x2u),
+-      uvec2(0x88842082u, 0x0u), uvec2(0x02222200u, 0x0u), uvec2(0x0C6018C0u, 0x0u), uvec2(0x000F8000u, 0x0u));
+-  return font[code];
+-}
+-
+-bool InBox(vec2 p, vec2 lo, vec2 hi) { return all(greaterThanEqual(p, lo)) && all(lessThan(p, hi)); }
+-
+-// Frame time graph (text_layout.z != 0): graph[] holds the last 128 frame times, oldest first, a byte each in
+-// quarter milliseconds (capped at 63.75), drawn as bars 128 font pixels wide and 24 high (0-50 ms) under the text,
+-// green / yellow / red like the frame rate, with faint lines at 16.7 and 33.3 ms.
+-const float kGraphWidth = 128.0, kGraphHeight = 24.0, kGraphMs = 50.0;
+-
+-vec3 FrameColor(float ms) {
+-  return ms <= 18.2 ? vec3(0.47, 0.86, 0.47) : (ms <= 35.7 ? vec3(0.92, 0.78, 0.35) : vec3(0.92, 0.35, 0.35));
+-}
+-
+-vec4 TextOverlay(vec2 pixel, vec4 color) {
+-  uint lines = text_layout.x, cols = text_layout.y;
+-  bool has_graph = text_layout.z != 0u;
+-  float s = max(1.0, round(float(textureSize(source, 0).y) / render_scale.x / 800.0));  // output pixels per font pixel: 1 below 1200 lines, 2 at 1440p, 3 at 4K
+-  vec2 origin = vec2(8.0 * s);
+-  float text_h = float(lines) * 10.0 - 3.0;
+-  float graph_y = text_h + 4.0;  // the graph's top, in font pixels below origin
+-  vec2 size = vec2(max(float(cols) * 6.0 - 1.0, has_graph ? kGraphWidth : 0.0),
+-                   has_graph ? graph_y + kGraphHeight : text_h);
+-  vec2 lo = origin - 3.0 * s, hi = origin + size * s + 3.0 * s;
+-  if (!InBox(pixel, lo, hi)) return color;
+-  vec4 result = vec4(mix(color.rgb, vec3(0.06, 0.07, 0.09), 0.8), color.a);
+-  vec2 f = (pixel - origin) / s;  // font pixels, fractional
+-  if (has_graph && f.y >= graph_y && f.y < graph_y + kGraphHeight && f.x >= 0.0 && f.x < kGraphWidth) {
+-    uint k = uint(f.x);
+-    float ms = float((graph[k >> 4u][(k >> 2u) & 3u] >> ((k & 3u) * 8u)) & 0xFFu) * 0.25;
+-    float up = (graph_y + kGraphHeight - f.y) / kGraphHeight * kGraphMs;  // the ms this pixel stands for
+-    if (up <= ms) return vec4(FrameColor(ms), color.a);
+-    float line_ms = kGraphMs / kGraphHeight / s;  // one output pixel, in ms
+-    if (abs(up - 16.67) < line_ms * 0.5 || abs(up - 33.33) < line_ms * 0.5)
+-      return vec4(mix(result.rgb, vec3(0.86, 0.88, 0.9), 0.35), color.a);
+-    return result;
+-  }
+-  vec2 p = floor(f);
+-  if (p.x < 0.0 || p.y < 0.0) return result;
+-  uint x = uint(p.x), y = uint(p.y);
+-  uint col = x / 6u, line = y / 10u, gx = x % 6u, gy = y % 10u;
+-  if (line >= lines || col >= cols || gx >= 5u || gy >= 7u) return result;
+-  uint i = line * 32u + col;
+-  uint code = (text[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu;
+-  if (code == 0u || code >= 44u) return result;
+-  uvec2 g = Glyph(code);
+-  uint bit = gy * 5u + gx;
+-  if (((bit < 32u ? g.x >> bit : g.y >> (bit - 32u)) & 1u) == 0u) return result;
+-  float fps = render_scale.w;
+-  vec3 ink = line != 0u ? vec3(0.86, 0.88, 0.9)
+-             : (fps >= 55.0 ? vec3(0.47, 0.86, 0.47) : (fps >= 28.0 ? vec3(0.92, 0.78, 0.35) : vec3(0.92, 0.35, 0.35)));
+-  return vec4(ink, color.a);
+-}
+-
+-
+-// Achievement pop-up (tbc), drawn like the runtime's ImGui one (rex::ui::AchievementToastDialog with the ImGuiDrawer
+-// style): a 320x70 window 16 px in from the bottom-right corner (80 + 16 from the bottom), dark green at 88% with a
+-// 1 px border and 6 px corners; the 44x44 icon at (8, 8); "Achievement Unlocked" (yellow) at (60, 8); the name (white)
+-// at (60, 22) and its gamerscore in grey 8 px after it; ProggyTiny 10 px. Sizes are ImGui pixels at 1080 output lines, scaled
+-// by whole steps above. toast.x fades the lot.
+-bool ToastGlyph(uint ch, uint gx, uint gy) {
+-  uint code = (ch >= 32u && ch < 127u) ? ch - 32u : 31u;  // others: '?'
+-  uint bit = gy * 6u + gx;
+-  uint w = code * 2u + (bit >> 5u);
+-  return ((toast_font[w >> 2u][w & 3u] >> (bit & 31u)) & 1u) != 0u;
+-}
+-
+-uint ToastChar(uint i) { return (toast_text[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
+-
+-vec4 Toast(vec2 pixel, vec4 color) {
+-  float a = uintBitsToFloat(toast.x);
+-  vec2 out_size = vec2(textureSize(source, 0).xy) / render_scale.xx;
+-  float s = max(1.0, round(out_size.y / 1080.0));
+-  bool info = (toast.w & 2u) != 0u;  // a message from the game: low in the middle, grey, 44 high
+-  float h = info ? 44.0 : 70.0;
+-  vec2 origin = info ? vec2(floor((out_size.x - 320.0 * s) * 0.5), out_size.y - 140.0 * s)
+-                     : out_size - vec2(336.0, 96.0) * s;
+-  vec2 p = (pixel - origin) / s;  // ImGui pixels in the window
+-  if (p.x < 0.0 || p.y < 0.0 || p.x >= 320.0 || p.y >= h) return color;
+-  vec2 q = min(p, vec2(320.0, h) - p);  // distance to the nearest edges
+-  float corner = (q.x < 6.0 && q.y < 6.0) ? length(vec2(6.0) - q) : 0.0;
+-  if (corner > 6.0) return color;
+-  vec3 border = info ? vec3(0.35) : vec3(0.0, 0.35, 0.0), fill = info ? vec3(0.06) : vec3(0.0, 0.06, 0.0);
+-  if (q.x < 1.0 || q.y < 1.0 || corner > 5.0) return vec4(mix(color.rgb, border, a), color.a);
+-  vec3 c = mix(color.rgb, fill, 0.88 * a);
+-  if ((toast.w & 1u) != 0u && p.x >= 8.0 && p.y >= 8.0 && p.x < 52.0 && p.y < 52.0) {
+-    uvec2 ip = uvec2(p - 8.0);
+-    uint i = ip.y * 44u + ip.x;
+-    vec4 icon = unpackUnorm4x8(toast_icon[i >> 2u][i & 3u]);
+-    return vec4(mix(c, icon.rgb, icon.a * a), color.a);
+-  }
+-  uvec2 t = uvec2(p);
+-  uint left = (toast.w & 1u) != 0u ? 60u : 12u;  // the text after the icon, or from the left edge
+-  if (t.x < left || t.x >= 316u) return vec4(c, color.a);
+-  uint x = t.x - left;
+-  vec3 ink;
+-  uint ch;
+-  if (t.y >= 8u && t.y < 18u) {
+-    if (x >= 20u * 6u) return vec4(c, color.a);
+-    ch = ToastChar(x / 6u);
+-    ink = vec3(1.0, 0.85, 0.2);
+-  } else if (t.y >= 22u && t.y < 32u) {
+-    uint name = toast.y * 6u, suffix_at = name + 8u;
+-    if (x < name) {
+-      ch = ToastChar(20u + x / 6u);
+-      ink = vec3(1.0);
+-    } else if (x >= suffix_at && x < suffix_at + toast.z * 6u) {
+-      x -= suffix_at;
+-      ch = ToastChar(20u + toast.y + x / 6u);
+-      ink = vec3(0.6);
+-    } else {
+-      return vec4(c, color.a);
+-    }
+-  } else {
+-    return vec4(c, color.a);
+-  }
+-  uint gy = (t.y - 8u) % 14u;
+-  if (!ToastGlyph(ch, x % 6u, gy)) return vec4(c, color.a);
+-  return vec4(mix(c, ink, a), color.a);
++// tbc (0045, from qos 0126): the FPS overlay and the pop-ups, drawn by the CPU at the output's size (tbc::overlay):
++// texel for pixel, colour multiplied by opacity.
++vec4 Panel(int i, ivec2 pixel, vec4 color) {
++  ivec2 p = pixel - panel_at[i].xy, size = ivec2(panel[i].yz);
++  if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) return color;
++  vec4 c = unpackUnorm4x8(panel_image[panel[i].w + uint(p.y * size.x + p.x)]) * uintBitsToFloat(panel[i].x);
++  return vec4(color.rgb * (1.0 - c.a) + c.rgb, color.a);
+ }
+ 
+ void main() {
+@@ -249,11 +116,11 @@ void main() {
+                                                           : textureLod(source, vec3(position / size, 0.0), 0.0).rgb;
+   result = vec4(float((Ramp(c.r) >> 20) & 0x3FFu), float((Ramp(c.g) >> 10) & 0x3FFu), float(Ramp(c.b) & 0x3FFu),
+                 1023.0) / 1023.0;
+-  // tbc brightness (text_layout.w, float bits; 0 or 1: none): a gamma curve, so black and white stay put.
+-  float brightness = uintBitsToFloat(text_layout.w);
++  // tbc brightness (0 or 1: none): a gamma curve, so black and white stay put.
++  float brightness = post.x;
+   if (brightness > 0.0 && brightness != 1.0) result.rgb = pow(result.rgb, vec3(1.0 / brightness));
+-  if (text_layout.x != 0u) result = TextOverlay(gl_FragCoord.xy, result);
+-  if (uintBitsToFloat(toast.x) > 0.0) result = Toast(gl_FragCoord.xy, result);
++  if (uintBitsToFloat(panel[0].x) > 0.0) result = Panel(0, ivec2(gl_FragCoord.xy), result);
++  if (uintBitsToFloat(panel[1].x) > 0.0) result = Panel(1, ivec2(gl_FragCoord.xy), result);
+ }
+ )";
+ 
+@@ -384,107 +251,34 @@ void BurstToRgb(VkFormat f, const uint8_t* src, size_t texels, std::vector<uint8
+ }
+ 
+ constexpr VkFormat kGuestOutputFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+-// + render_scale, the tbc overlay's text, layout and graph, and the achievement pop-up (its header, text, font and
+-// icon)
+-constexpr VkDeviceSize kOverlayBytes = 10 * 16 + 16 + 8 * 16;
+-constexpr VkDeviceSize kToastBytes = 16 + 5 * 16 + 48 * 16 + 484 * 16;
+-constexpr VkDeviceSize kRampBytes = 256 * 4 + 16 + kOverlayBytes + kToastBytes;
++// + render_scale, the post parameters and the panels' places (tbc 0045; their pictures are in binding 2)
++constexpr VkDeviceSize kPanelBytes = 16 + 2 * 16 + 2 * 16;
++constexpr VkDeviceSize kRampBytes = 256 * 4 + 16 + kPanelBytes;
+ 
+ }  // namespace
+ 
+-void Renderer::SetOverlay(float fps, const std::vector<std::string>& lines) {
+-  static constexpr char kChars[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.%()/:-";
+-  overlay_fps_ = fps;
+-  std::memset(overlay_text_, 0, sizeof(overlay_text_));
+-  overlay_lines_ = uint32_t(std::min<size_t>(lines.size(), kOverlayLines));
+-  overlay_cols_ = 0;
+-  for (uint32_t l = 0; l < overlay_lines_; ++l) {
+-    const std::string& line = lines[l];
+-    const uint32_t n = uint32_t(std::min<size_t>(line.size(), kOverlayColumns));
+-    overlay_cols_ = std::max(overlay_cols_, n);
+-    for (uint32_t c = 0; c < n; ++c) {
+-      const char ch = char(std::toupper(static_cast<unsigned char>(line[c])));
+-      const char* at = std::strchr(kChars, ch);
+-      const uint32_t code = at && ch ? uint32_t(at - kChars) : 0;
+-      const uint32_t i = l * kOverlayColumns + c;
+-      overlay_text_[i / 4] |= code << (8 * (i % 4));
+-    }
+-  }
++void Renderer::SetPanel(uint32_t index, float alpha, int32_t x, int32_t y, uint32_t width, uint32_t height,
++                        const uint32_t* pixels) {
++  Panel& panel = panels_[index];
++  panel.alpha = width && height ? alpha : 0.0f;
++  panel.x = x, panel.y = y;
++  if (!pixels) return;
++  panel.width = width, panel.height = height;
++  panel.pixels.assign(pixels, pixels + size_t(width) * height);
+ }
+ 
+-// ProggyTiny (Tristan Grimmer, free licence; the ImGui runtime's font) at 10 px, as ImGui draws it: ASCII 32-126, 6x10
+-// pixels each, bit y * 6 + x, two uints a glyph (made with PIL from the SDK's thirdparty/imgui/misc/fonts/ProggyTiny.ttf
+-// at the em size stb_truetype uses for a 10 px height).
+-const uint32_t Renderer::kToastFont[192] = {
+-    0x00000000u, 0x00000000u, 0x04104100u, 0x00001001u, 0x0000A28Au, 0x00000000u,
+-    0x8A7CA000u, 0x000029F2u, 0x0E15E100u, 0x000010F5u, 0x0A562000u, 0x000046A5u,
+-    0x46249180u, 0x0000B91Au, 0x00004104u, 0x00000000u, 0x82082108u, 0x00081020u,
+-    0x08208102u, 0x00021082u, 0x4E544000u, 0x00000045u, 0x1F104000u, 0x00000041u,
+-    0x00000000u, 0x00021000u, 0x1F000000u, 0x00000000u, 0x00000000u, 0x00001000u,
+-    0x04208410u, 0x00010821u, 0x55451380u, 0x00003914u, 0x04106100u, 0x00003841u,
+-    0x8C411380u, 0x00007C10u, 0x0C411380u, 0x00003914u, 0xC928C200u, 0x00002087u,
+-    0x0F0417C0u, 0x00003914u, 0x4F042300u, 0x00003914u, 0x082107C0u, 0x00000841u,
+-    0x4E451380u, 0x00003914u, 0x1E451380u, 0x00001884u, 0x00100000u, 0x00000040u,
+-    0x00100000u, 0x00000840u, 0x03310000u, 0x00000103u, 0xC07C0000u, 0x00000007u,
+-    0x98181000u, 0x00000011u, 0x08411380u, 0x00001001u, 0x6DB61780u, 0x0000F81Fu,
+-    0x8A284100u, 0x00004513u, 0x4F4513C0u, 0x00003D14u, 0x41051380u, 0x00003910u,
+-    0x514491C0u, 0x00001C94u, 0x4F0417C0u, 0x00007C10u, 0x4F0417C0u, 0x00000410u,
+-    0x59051380u, 0x00007914u, 0x5F451440u, 0x00004514u, 0x04104380u, 0x00003841u,
+-    0x10410700u, 0x00003D04u, 0x43149440u, 0x00004491u, 0x41041040u, 0x00007C10u,
+-    0x5B6D1440u, 0x00004555u, 0x555534C0u, 0x00006595u, 0x51451380u, 0x00003914u,
+-    0x4F4513C0u, 0x00000410u, 0x51451380u, 0x00007994u, 0x4F4513C0u, 0x00004514u,
+-    0x0E051380u, 0x00003914u, 0x041047C0u, 0x00001041u, 0x51451440u, 0x00003914u,
+-    0x8A451440u, 0x00001042u, 0x95555440u, 0x000028A2u, 0x84291440u, 0x00004512u,
+-    0x0E451440u, 0x00001041u, 0x842107C0u, 0x00007C10u, 0x8208208Eu, 0x000E0820u,
+-    0x04082041u, 0x00102081u, 0x0820820Eu, 0x000E2082u, 0x0044A100u, 0x00000000u,
+-    0x00000000u, 0x003F0000u, 0x00008100u, 0x00000000u, 0x90380000u, 0x00007917u,
+-    0x513C1041u, 0x00003D14u, 0x41780000u, 0x00007810u, 0x51790410u, 0x00007914u,
+-    0xD1380000u, 0x00007817u, 0x823C209Cu, 0x00000820u, 0x51380000u, 0x03907914u,
+-    0x513C1041u, 0x00004514u, 0x04180100u, 0x00001041u, 0x08300200u, 0x01C82082u,
+-    0x8A482082u, 0x000048A1u, 0x04104106u, 0x00001041u, 0x552C0000u, 0x00005555u,
+-    0x513C0000u, 0x00004514u, 0x51380000u, 0x00003914u, 0x513C0000u, 0x00413D14u,
+-    0x51780000u, 0x04107914u, 0x53340000u, 0x00000410u, 0x81780000u, 0x00003D03u,
+-    0x82382080u, 0x00007020u, 0x51440000u, 0x00007914u, 0x91440000u, 0x000010A2u,
+-    0x55440000u, 0x000028A5u, 0x0A440000u, 0x000044A1u, 0x51440000u, 0x03907914u,
+-    0x087C0000u, 0x00007C21u, 0x02104108u, 0x00081041u, 0x04104104u, 0x00041041u,
+-    0x08104102u, 0x00021041u, 0x66000000u, 0x00000006u,
+-    0u, 0u};
+-
+-void Renderer::SetToast(float alpha, const std::string& name, const std::string& suffix, const uint32_t* icon,
+-                        const std::string& title, bool info) {
+-  toast_alpha_ = alpha;
+-  toast_info_ = info;
+-  std::memset(toast_text_, 0, sizeof(toast_text_));
+-  char kTitle[20] = {};  // 20 characters, space-padded (the shader stops at 20)
+-  for (size_t i = 0; i < 20; ++i) kTitle[i] = i < title.size() ? title[i] : ' ';
+-  const uint32_t name_length = uint32_t(std::min<size_t>(name.size(), 48));
+-  const uint32_t suffix_length = uint32_t(std::min<size_t>(suffix.size(), 12));
+-  auto put = [&](uint32_t i, char c) { toast_text_[i / 4] |= uint32_t(uint8_t(c)) << (8 * (i % 4)); };
+-  for (uint32_t i = 0; i < 20; ++i) put(i, kTitle[i]);
+-  for (uint32_t i = 0; i < name_length; ++i) put(20 + i, name[i]);
+-  for (uint32_t i = 0; i < suffix_length; ++i) put(20 + name_length + i, suffix[i]);
+-  toast_name_length_ = name_length;
+-  toast_suffix_length_ = suffix_length;
+-  toast_has_icon_ = icon != nullptr;
+-  if (icon) std::memcpy(toast_icon_, icon, sizeof(toast_icon_));
+-}
+-
+-void Renderer::AddFrameTime(double ms) {
+-  overlay_graph_ = true;
+-  frame_times_[frame_time_head_] = uint8_t(std::clamp(ms * 4.0 + 0.5, 0.0, 255.0));
+-  frame_time_head_ = (frame_time_head_ + 1) % kGraphFrames;
+-}
+-
+-double Renderer::VramUsedMB() const {
++double Renderer::VramUsedMB(double* available) const {
++  if (available) *available = 0.0;
+   if (!allocator_) return 0.0;
+   VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
+   vmaGetHeapBudgets(allocator_, budgets);
+   const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+   vmaGetMemoryProperties(allocator_, &memory);
+-  uint64_t used = 0;
++  uint64_t used = 0, budget = 0;
+   for (uint32_t i = 0; memory && i < memory->memoryHeapCount; ++i) {
+-    if (memory->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) used += budgets[i].usage;
++    if (memory->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) used += budgets[i].usage, budget += budgets[i].budget;
+   }
++  if (available) *available = double(budget) / 1048576.0;
+   return double(used) / 1048576.0;
+ }
+ 
+@@ -492,12 +286,13 @@ bool Renderer::InitPresent() {
+   if (present_pipeline_) return true;
+   const VkDevice dev = device_->device();
+   if (!present_set_layout_) {
+-    const VkDescriptorSetLayoutBinding bindings[2] = {
++    const VkDescriptorSetLayoutBinding bindings[3] = {
+         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+         {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
++        {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},  // tbc 0045: the panels
+     };
+     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+-    set_info.bindingCount = 2;
++    set_info.bindingCount = 3;
+     set_info.pBindings = bindings;
+     if (vk_.vkCreateDescriptorSetLayout(dev, &set_info, nullptr, &present_set_layout_) != VK_SUCCESS) return false;
+   }
+@@ -723,13 +518,26 @@ bool Renderer::Present(uint32_t address, VkImage target, VkImageView target_view
+   const Image* shown = smaa ? Smaa(source) : &source;
+   const VkDeviceSize ubo_align = device_->properties().minUniformBufferOffsetAlignment;
+   VkDeviceSize offset;
++  // tbc 0045 (qos 0123, 0126): the panels' pictures in one storage buffer (at least one texel, so the binding is
++  // never empty).
++  uint32_t image_texels = 4, panel_at[2] = {};
++  for (int i = 0; i < 2; ++i) {
++    panel_at[i] = image_texels;
++    if (panels_[i].alpha > 0.0f) image_texels += panels_[i].width * panels_[i].height;
++  }
++  const VkDeviceSize image_bytes = VkDeviceSize(image_texels) * 4;
++  const VkDeviceSize storage_align = device_->properties().minStorageBufferOffsetAlignment;
++  VkDeviceSize image_offset;
+   uint8_t* ramp = Upload(kRampBytes, ubo_align, offset);
+-  if (!ramp || transient_sets_ + 1 > kTransientSetCount) {
++  uint8_t* panel_pixels = ramp ? Upload(image_bytes, storage_align, image_offset) : nullptr;
++  if (!panel_pixels || transient_sets_ + 1 > kTransientSetCount) {
+     Flush();
+     BeginCommands(kGpuPresent);
+     ramp = Upload(kRampBytes, ubo_align, offset);
+-    if (!ramp) return false;
++    panel_pixels = ramp ? Upload(image_bytes, storage_align, image_offset) : nullptr;
++    if (!panel_pixels) return false;
+   }
++  std::memset(panel_pixels, 0, 16);
+   std::memcpy(ramp, gamma_ramp, 256 * 4);
+   std::memcpy(present_ramp_, gamma_ramp, 256 * 4);
+   have_present_ramp_ = true;
+@@ -746,23 +554,19 @@ bool Renderer::Present(uint32_t address, VkImage target, VkImageView target_view
+     if (mode > 0) REXLOG_INFO("gfx native: FXAA{}", mode > 1 ? " (strong)" : "");
+     return mode > 1 ? 2.0f : mode == 1 ? 1.0f : 0.0f;
+   }();
+-  const float params[4] = {ratio, shown != &source ? 0.0f : fxaa, ratio < 1.0f && !bilinear ? 1.0f : 0.0f,
+-                           overlay_fps_};
++  const float params[4] = {ratio, shown != &source ? 0.0f : fxaa, ratio < 1.0f && !bilinear ? 1.0f : 0.0f, 0.0f};
+   std::memcpy(ramp + 256 * 4, params, sizeof(params));
+-  std::memcpy(ramp + 256 * 4 + 16, overlay_text_, sizeof(overlay_text_));
+-  const uint32_t text_layout[4] = {overlay_lines_, overlay_cols_, overlay_graph_ ? 1u : 0u,
+-                                   std::bit_cast<uint32_t>(brightness_)};
+-  std::memcpy(ramp + 256 * 4 + 16 + sizeof(overlay_text_), text_layout, sizeof(text_layout));
+-  uint8_t graph[kGraphFrames];  // oldest first
+-  for (uint32_t k = 0; k < kGraphFrames; ++k) graph[k] = frame_times_[(frame_time_head_ + k) % kGraphFrames];
+-  std::memcpy(ramp + 256 * 4 + 16 + sizeof(overlay_text_) + sizeof(text_layout), graph, sizeof(graph));
+-  uint8_t* toast = ramp + 256 * 4 + 16 + kOverlayBytes;
+-  const uint32_t toast_header[4] = {std::bit_cast<uint32_t>(toast_alpha_), toast_name_length_, toast_suffix_length_,
+-                                    (toast_has_icon_ ? 1u : 0u) | (toast_info_ ? 2u : 0u)};
+-  std::memcpy(toast, toast_header, 16);
+-  std::memcpy(toast + 16, toast_text_, sizeof(toast_text_));
+-  std::memcpy(toast + 16 + sizeof(toast_text_), kToastFont, sizeof(kToastFont));
+-  std::memcpy(toast + 16 + sizeof(toast_text_) + sizeof(kToastFont), toast_icon_, sizeof(toast_icon_));
++  uint8_t* post = ramp + 256 * 4 + 16;
++  const float post_values[4] = {brightness_, 0.0f, 0.0f, 0.0f};
++  std::memcpy(post, post_values, 16);
++  for (int i = 0; i < 2; ++i) {
++    const Panel& panel = panels_[i];
++    const uint32_t header[4] = {std::bit_cast<uint32_t>(panel.alpha), panel.width, panel.height, panel_at[i]};
++    const int32_t at[4] = {panel.x, panel.y, 0, 0};
++    std::memcpy(post + 16 + i * 16, header, 16);
++    std::memcpy(post + 48 + i * 16, at, 16);
++    if (panel.alpha > 0.0f) std::memcpy(panel_pixels + size_t(panel_at[i]) * 4, panel.pixels.data(), panel.pixels.size() * 4);
++  }
+   const VkDescriptorSet set = AllocateSet(present_set_layout_);
+   if (!set) {
+     static bool warned = false;
+@@ -774,13 +578,16 @@ bool Renderer::Present(uint32_t address, VkImage target, VkImageView target_view
+   }
+   const VkDescriptorImageInfo image_info{sampler_, shown->view, VK_IMAGE_LAYOUT_GENERAL};
+   const VkDescriptorBufferInfo buffer_info{ring_.buffer, offset, kRampBytes};
+-  const VkWriteDescriptorSet writes[2] = {
++  const VkDescriptorBufferInfo panel_info{ring_.buffer, image_offset, image_bytes};
++  const VkWriteDescriptorSet writes[3] = {
+       {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        &image_info, nullptr, nullptr},
+       {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr,
+        &buffer_info, nullptr},
++      {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr,
++       &panel_info, nullptr},
+   };
+-  vk_.vkUpdateDescriptorSets(device_->device(), 2, writes, 0, nullptr);
++  vk_.vkUpdateDescriptorSets(device_->device(), 3, writes, 0, nullptr);
+ 
+   // The presenter reads the previous contents in fragment shaders; everything is overwritten, so the old layout
+   // is discarded.
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+index e1b542f..3e5faf8 100644
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -407,21 +407,14 @@ class Renderer : public Pm4Sink {
+     ScaleScope(Renderer& renderer, float s) : r(renderer), saved(renderer.scale_) { r.scale_ = s; }
+     ~ScaleScope() { r.scale_ = saved; }
+   };
+-  static constexpr uint32_t kOverlayLines = 5, kOverlayColumns = 32;  // SetOverlay
+-  float overlay_fps_ = 0.0f;
+-  uint32_t overlay_text_[kOverlayLines * kOverlayColumns / 4] = {};
+-  uint32_t overlay_lines_ = 0, overlay_cols_ = 0;
+-  static constexpr uint32_t kGraphFrames = 128;  // AddFrameTime
+-  uint8_t frame_times_[kGraphFrames] = {};
+-  uint32_t frame_time_head_ = 0;
+-  bool overlay_graph_ = false;
++  struct Panel {  // SetPanel (tbc 0045)
++    float alpha = 0.0f;
++    int32_t x = 0, y = 0;
++    uint32_t width = 0, height = 0;
++    std::vector<uint32_t> pixels;
++  };
++  Panel panels_[2];
+   float brightness_ = 1.0f;
+-  static const uint32_t kToastFont[192];  // SetToast
+-  float toast_alpha_ = 0.0f;
+-  uint32_t toast_text_[20] = {};
+-  uint32_t toast_name_length_ = 0, toast_suffix_length_ = 0;
+-  bool toast_has_icon_ = false, toast_info_ = false;
+-  uint32_t toast_icon_[44 * 44] = {};
+   uint32_t Host(uint32_t v) const { return scale_ == 1.0f ? v : uint32_t(float(v) * scale_ + 0.5f); }
+   int32_t Host(int32_t v) const { return int32_t(Host(uint32_t(std::max(v, 0)))); }
+   bool ReadImage(const Image& image, std::vector<uint8_t>& rgb, uint32_t& width, uint32_t& height);
+@@ -462,23 +455,15 @@ class Renderer : public Pm4Sink {
+   // The guest output image's size relative to the frame buffer: above render scale 1 the presenter gets the
+   // rendered size (as the emulated renderer's resolution scale does); below 1 the present pass upscales to 1.
+   float output_scale() const { return std::max(render_scale_, 1.0f); }
+-  // tbc: the FPS counter / performance overlay the present pass draws in the top-left corner: up to 4 lines of
+-  // 32 characters (digits, letters and " .%()/:-"; others show as spaces), the first coloured
+-  // by fps. No lines: none.
+-  void SetOverlay(float fps, const std::vector<std::string>& lines);
++  // tbc (0045, from qos 0126): a picture (RGBA8, colour multiplied by opacity) the present pass lays over the frame,
++  // pixel for pixel, at (x, y) of the output: 0 the FPS overlay, 1 the achievement pop-up or the game's message.
++  // alpha 0: none; no pixels: the last ones again.
++  void SetPanel(uint32_t index, float alpha, int32_t x, int32_t y, uint32_t width, uint32_t height, const uint32_t* pixels);
+   // Device-local memory in use (VK_EXT_memory_budget's figure where the driver has it, else this process's
+-  // allocations), MB.
+-  double VramUsedMB() const;
+-  // tbc: one frame's time for the overlay's frame time graph (the last 128, drawn under the text); the first call
+-  // turns the graph on.
+-  void AddFrameTime(double ms);
++  // allocations), MB. available: how much this process could have in all, what it has included.
++  double VramUsedMB(double* available = nullptr) const;
+   // tbc: picture brightness for the present pass, a gamma curve (1: the game's).
+   void set_brightness(float brightness) { brightness_ = brightness; }
+-  // tbc: the achievement pop-up the present pass draws in the bottom-right corner, at opacity alpha (0: none): its name, the
+-  // grey text after it (" (20G)") and its icon (44x44 RGBA8, or null). With info set, a message from the game instead
+-  // (tbc_osd_message): its title in place of "Achievement Unlocked", in a dark grey box low in the middle, no icon.
+-  void SetToast(float alpha, const std::string& name, const std::string& suffix, const uint32_t* icon,
+-                const std::string& title = "Achievement Unlocked", bool info = false);
+   enum GpuCat : uint8_t { kGpuDraw, kGpuResolve, kGpuUpload, kGpuTexture, kGpuTransfer, kGpuPresent, kGpuOther };
+   static constexpr const char* kGpuCatNames[] = {"draw", "resolve", "upload", "texture", "transfer", "present",
+                                                  "other"};

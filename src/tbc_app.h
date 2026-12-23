@@ -7,10 +7,12 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <thread>
 
 #include <rex/cvar.h>
+#include <rex/logging.h>
 #include <rex/rex_app.h>
 #include <rex/ui/ui_event.h>
 #include <rex/system/achievement_manager.h>
@@ -37,20 +39,31 @@ void LogVersion();
 // shows in fullscreen; with Xenos it's a small separate window (fps_overlay.cpp). Neither is
 // an ImGui overlay: the SDK's ImGui overlays cost about 20% of the frame rate. F3 still opens
 // the SDK's full debug overlay.
+// The SDK's (src/input/input_system.cpp): which controller driver it makes (OnPreSetup).
+REXCVAR_DECLARE(std::string, input_backend);
+
 REXCVAR_DEFINE_BOOL(show_fps, false, "UI", "Show a small frame rate counter in the corner");
 // --achievement_popups=false: no pop-up when an achievement unlocks. It's still unlocked and
 // listed in the achievements overlay (F7); only the toast (an ImGui dialog) isn't made.
 REXCVAR_DEFINE_BOOL(achievement_popups, true, "UI", "Show a pop-up when an achievement unlocks");
+// --popup_position: where the native renderer draws the pop-up (native-plugin/overlay_panels.h, PlacePopup; from the
+// 007 port, 24 Dec). The game's short messages (the scroll wheel's move speed) stay low in the middle.
+REXCVAR_DEFINE_INT32(popup_position, 6, "UI",
+                     "Where the achievement popup shows: 1 top left, 2 top, 3 top right, 4 bottom left, 5 bottom, 6 "
+                     "bottom right (native renderer)")
+    .range(1, 6);
 // --test_achievement_popups=true: 10 s after start, show the pop-ups of the game's first two
 // achievements, without unlocking them (AchievementManager::ShowAchievementNotification), to
 // check the pop-up without playing for one.
 REXCVAR_DEFINE_BOOL(test_achievement_popups, false, "UI",
                     "Show two achievement pop-ups 10 s after start (nothing is unlocked)");
-// --show_fps_detail=true (with --show_fps): the native renderer's counter also shows the frame
-// time and slowest frame, GPU time and load, CPU load (machine and game), RAM and VRAM. The
-// renderer reads it through the shared cvar registry (native-plugin/patches/0006-fps-counter.patch).
+// --show_fps_detail=true (with --show_fps): the native renderer's counter becomes a box with the
+// frame time and a line of the last frames, GPU time and load, CPU load (machine and game), RAM
+// and VRAM, the render and display sizes and the scaling. The renderer reads it through the
+// shared cvar registry (native-plugin/patches/0006 and 0045, overlay_panels.h).
 REXCVAR_DEFINE_BOOL(show_fps_detail, false, "UI",
-                    "With show_fps: also frame time, GPU, CPU and memory (native renderer)");
+                    "With show_fps: also frame time, GPU, CPU, memory and the picture's sizes (native renderer)");
+REXCVAR_DEFINE_INT32(overlay_opacity, 75, "UI", "With show_fps_detail: how solid its box is, in percent").range(50, 100);
 
 // --brightness=1.2: the native renderer brightens (above 1) or darkens the picture as a gamma
 // curve on its last pass, black and white staying put (native-plugin/patches/0006). Xenos
@@ -92,6 +105,18 @@ class TbcApp : public rex::ReXApp {
     tbc::audio::Setup();
     // --match_display_refresh: the guest vblank follows the monitor (display_refresh.cpp).
     tbc::display::MatchDisplayRefreshRate();
+    // Keyboard and mouse alone (--mnk_mode=true without --input_auto): no controller driver
+    // (user, 24 Dec: with KBM picked a controller still played). The SDK makes the SDL or XInput
+    // driver when input_backend names one, and its input_backend only allows "sdl" and "xinput", so
+    // the launcher's "none" was rejected and SDL stayed on. Set straight into the setting's storage,
+    // which the SDK's CreateDefaultInputSystem reads later, past that check: neither driver is made.
+    const bool kbm_alone = rex::cvar::Query<bool>("mnk_mode") && !rex::cvar::Query<bool>("input_auto");
+    if (kbm_alone) {
+      REXCVAR_SET(input_backend, std::string("none"));
+    }
+    REXLOG_INFO("Input: {}", kbm_alone                              ? "keyboard and mouse alone (no controllers)"
+                             : rex::cvar::Query<bool>("input_auto") ? "Auto (controllers and keyboard and mouse)"
+                                                                    : "controllers");
   }
 
   // The file system is set up and the game hasn't started: with --mnk_mode, its config comes
@@ -133,8 +158,8 @@ class TbcApp : public rex::ReXApp {
 
   std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog() override {
     // None (the runtime copes): with --achievement_popups=false, and with the native renderer,
-    // which draws the pop-up itself in the same look (native-plugin/patches/0006-fps-counter.patch)
-    // so no ImGui window makes the runtime repaint while it shows.
+    // which draws the pop-up itself (native-plugin/patches/0045, overlay_panels.h) so no ImGui
+    // window makes the runtime repaint while it shows.
     if (!REXCVAR_GET(achievement_popups) || native_renderer_) return nullptr;
     return rex::ReXApp::CreateAchievementNotificationDialog();
   }

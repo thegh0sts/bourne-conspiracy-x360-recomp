@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 (2026-12-24)
 
 **Auto input: a controller and the keyboard and mouse together; the launcher's new look; a new FPS overlay and achievement pop-up.** Needs the new SDK bundle (tbc32: SDK patch `0027-last-input-kind`, native renderer patch `0045-overlay-panels`) and a reinstall.
 

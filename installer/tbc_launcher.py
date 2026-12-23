@@ -41,7 +41,7 @@ from tbc_installer import (APP_NAME, EXE_NAME, IS_WINDOWS, hardware_summary, LAU
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
                            write_shortcut)
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -51,7 +51,7 @@ SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
 # The colours, fonts and controls are launcher_ui.py's (the 007 launcher's design in Bourne's colours, 24 Dec).
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.4.2"
+GAME_VERSION = "0.4.3"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device (buttons Auto | Xbox | PS | KBM, user 19 Dec): Auto takes controllers and keyboard and

@@ -575,6 +575,9 @@ DEFAULTS = {
     "custom_reticle": False,
     "reticle_size": 100,
     "close_on_play": True,
+    # Cheats (src/cheats.cpp; user, 24 Dec, as the 007 port's): with any on, achievements can't be earned.
+    "cheat_infinite_health": False,
+    "cheat_infinite_ammo": False,
     "detailed_logs": False,
     # Graphics crash checks (BOTS_GFX_CRASH_DIAG: SDK patch 0022, native-plugin patch 0039): after a GPU reset the
     # crash report names the draw the card stopped on. Off: it costs a little per draw.
@@ -1594,6 +1597,8 @@ def game_cvars(s, screen=None) -> dict:
     c["achievement_popups"] = bool(s.get("achievement_popups", True))
     c["popup_position"] = POPUP_POSITIONS.index(s.get("popup_position", "Bottom right")) + 1
     c["discord_presence"] = bool(s.get("discord_presence", True))
+    c["cheat_infinite_health"] = bool(s.get("cheat_infinite_health"))
+    c["cheat_infinite_ammo"] = bool(s.get("cheat_infinite_ammo"))
     # Controller vibration: src/vibration.cpp scales the game's rumble; at 0 the runtime's own switch turns it
     # off as well (rexglue InputSystem zeroes every rumble at XamInputSetState).
     strength = int(s.get("vibration_strength", 100))
@@ -1742,6 +1747,8 @@ LAUNCHER_CVARS = {
     "overlay_opacity": ("overlay_opacity",),
     "popup_position": ("popup_position",),
     "discord_presence": ("discord_presence",),
+    "cheat_infinite_health": ("cheat_infinite_health",),
+    "cheat_infinite_ammo": ("cheat_infinite_ammo",),
     "vibration_strength": ("vibration", "vibration_strength"),
     "language": ("user_language",),
     "brightness": ("brightness",),
@@ -1907,7 +1914,7 @@ def game_env(s):
 # and Play. launcher_ui.py has the controls and the window (Shell). The Play page and the sidebar are gone: the last
 # save, the graphics card and an update are cards, "Close launcher when the game starts" is on Game setup.
 NAV = ("Settings", "Saves", "Achievements", "Credits")
-SETTINGS_TABS = ("Game setup", "Display", "Graphics", "Audio", "Camera", "Controls", "Key binds")
+SETTINGS_TABS = ("Game setup", "Display", "Graphics", "Audio", "Camera", "Controls", "Key binds", "Cheats")
 # The card beside a page's rows while no row with more to say is pointed at.
 ABOUT = {
     "Game setup": ("Your install", "Saves and settings stay when you install again."),
@@ -1915,6 +1922,7 @@ ABOUT = {
     "Audio": ("Sound", "Changes are heard the next time the game starts."),
     "Camera": ("Camera", "For the controller and the mouse alike, except where a setting says otherwise."),
     "Controls": ("In the game", "The buttons on screen change with the device you use."),
+    "Cheats": ("Achievements", "While any cheat is on, achievements can't be earned. The ones you have stay."),
     "Key binds": ("Good to know", "The layout is fixed: the prompts and the key images in the game are drawn for it."),
     "Saves": ("Backups", "Restore keeps a copy of the saves it replaces. Double-click a save to open its folder."),
     "Achievements": ("Unlocked as you play", "Kept on this PC."),
@@ -2818,6 +2826,16 @@ class SettingsView(ui.Shell):
         self._toggle(kbm, "mouse_invert", "Invert mouse up/down")
         self.vars["input_device"].trace_add("write", lambda *_: self._input_device_picked())
         self._build_key_binds()
+
+        # Cheats (user, 24 Dec, as the 007 port's; src/cheats.cpp).
+        page = self._settings_page("Cheats")
+        self._section(page, "Cheats")
+        self._toggle(page, "cheat_infinite_health", "Infinite health", "Hits still land, but Bourne's health never "
+                     "goes down.", "God mode, and Bourne's health held at its highest. Scripted deaths (a fall, a "
+                     "failed chase) still happen.")
+        self._toggle(page, "cheat_infinite_ammo", "Infinite ammo", "Your weapon's ammo never goes down.",
+                     "The clip and the spare ammo of the weapon in your hands stay as full as they've been.")
+        self._remark(page, "While any cheat is on, achievements can't be earned. The ones you have stay.")
 
     def _build_key_binds(self):
         """The Key binds tab: KEY_BIND_ROWS as tables, Action | Xbox | PlayStation | Keyboard and mouse (display only:

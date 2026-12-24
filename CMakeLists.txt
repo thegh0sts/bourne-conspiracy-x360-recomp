@@ -56,6 +56,7 @@ set(TBC_SOURCES
     src/kbm_move.cpp
     src/input_mode.cpp
     src/osd.cpp
+    src/cheats.cpp
 )
 # Another edition than the original: its copies of the sources, with its addresses.
 tbc_edition_sources(TBC_SOURCES)

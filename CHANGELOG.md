@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Cheats
+- **New Cheats tab** (launcher): **Infinite health** (the engine's god mode, and Bourne's health held at its highest; scripted deaths still happen) and **Infinite ammo** (the clip and spare ammo of the weapon in hand never go down). `src/cheats.cpp` finds the variables by name through Unreal's reflection (the player controller's `bGodMode`, the pawn's health, the weapon's ammo and clip), so no offsets are hard-coded. While any cheat is on, achievements can't be earned (the runtime's list is emptied for the session; earned ones stay). `--cheat_probe` logs the player's controller, pawn and weapon properties and their changes, for development.
+
 ## 0.4.3 (2026-12-24)
 
 **Auto input: a controller and the keyboard and mouse together; the launcher's new look; a new FPS overlay and achievement pop-up.** Needs the new SDK bundle (tbc32: SDK patch `0027-last-input-kind`, native renderer patch `0045-overlay-panels`) and a reinstall.

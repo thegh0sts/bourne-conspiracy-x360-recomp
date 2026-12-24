@@ -22,6 +22,8 @@
 #include <rex/system/util/xdbf_utils.h>
 #include <rex/system/xcontent.h>
 
+#include "cheats.h"
+
 namespace tbc::achievements {
 namespace {
 
@@ -125,6 +127,8 @@ void ExportList(rex::Runtime* runtime) {
       const auto path = dir / (std::string(title) + "-list.json");
       std::ofstream(path, std::ios::binary) << json;
       REXLOG_INFO("achievements: {} listed for the launcher in {}", list.size(), path.string());
+      // With a cheat on (cheats.cpp), none can be earned from here on.
+      tbc::cheats::BlockAchievements(kernel->achievements());
       return;
     }
   }).detach();

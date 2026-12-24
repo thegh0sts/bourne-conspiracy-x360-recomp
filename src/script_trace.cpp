@@ -69,6 +69,7 @@
 #include <rex/logging.h>
 
 #include "input_mode.h"
+#include "cheats.h"
 #include "prompts.h"
 #include "qte.h"
 #include "scripted_moves.h"
@@ -569,6 +570,7 @@ extern "C" REX_FUNC(sub_828B8750) {
   tbc::n1probe::OnProcessEvent(ctx, base);
   tbc::scripted::OnProcessEvent(ctx, base);
   tbc::input::OnProcessEvent(ctx, base);  // Auto input: the player's fights
+  tbc::cheats::OnProcessEvent(ctx, base);  // the launcher's cheats (cheats.cpp)
   const std::string& dump_text = REXCVAR_GET(script_trace_dump);
   const bool kismet = REXCVAR_GET(script_trace_kismet);
   const std::string& skip_text = REXCVAR_GET(kismet_skip);

@@ -578,6 +578,11 @@ DEFAULTS = {
     # Cheats (src/cheats.cpp; user, 24 Dec, as the 007 port's): with any on, achievements can't be earned.
     "cheat_infinite_health": False,
     "cheat_infinite_ammo": False,
+    "cheat_bottomless_clips": False,
+    "cheat_one_hit_kills": False,
+    "cheat_infinite_adrenaline": False,
+    "cheat_infinite_instinct": False,
+    "cheat_auto_qte": False,
     "detailed_logs": False,
     # Graphics crash checks (BOTS_GFX_CRASH_DIAG: SDK patch 0022, native-plugin patch 0039): after a GPU reset the
     # crash report names the draw the card stopped on. Off: it costs a little per draw.
@@ -1599,6 +1604,11 @@ def game_cvars(s, screen=None) -> dict:
     c["discord_presence"] = bool(s.get("discord_presence", True))
     c["cheat_infinite_health"] = bool(s.get("cheat_infinite_health"))
     c["cheat_infinite_ammo"] = bool(s.get("cheat_infinite_ammo"))
+    c["cheat_bottomless_clips"] = bool(s.get("cheat_bottomless_clips"))
+    c["cheat_one_hit_kills"] = bool(s.get("cheat_one_hit_kills"))
+    c["cheat_infinite_adrenaline"] = bool(s.get("cheat_infinite_adrenaline"))
+    c["cheat_infinite_instinct"] = bool(s.get("cheat_infinite_instinct"))
+    c["cheat_auto_qte"] = bool(s.get("cheat_auto_qte"))
     # Controller vibration: src/vibration.cpp scales the game's rumble; at 0 the runtime's own switch turns it
     # off as well (rexglue InputSystem zeroes every rumble at XamInputSetState).
     strength = int(s.get("vibration_strength", 100))
@@ -1749,6 +1759,11 @@ LAUNCHER_CVARS = {
     "discord_presence": ("discord_presence",),
     "cheat_infinite_health": ("cheat_infinite_health",),
     "cheat_infinite_ammo": ("cheat_infinite_ammo",),
+    "cheat_bottomless_clips": ("cheat_bottomless_clips",),
+    "cheat_one_hit_kills": ("cheat_one_hit_kills",),
+    "cheat_infinite_adrenaline": ("cheat_infinite_adrenaline",),
+    "cheat_infinite_instinct": ("cheat_infinite_instinct",),
+    "cheat_auto_qte": ("cheat_auto_qte",),
     "vibration_strength": ("vibration", "vibration_strength"),
     "language": ("user_language",),
     "brightness": ("brightness",),
@@ -2835,6 +2850,16 @@ class SettingsView(ui.Shell):
                      "failed chase) still happen.")
         self._toggle(page, "cheat_infinite_ammo", "Infinite ammo", "Your weapon's ammo never goes down.",
                      "The clip and the spare ammo of the weapon in your hands stay as full as they've been.")
+        self._toggle(self._group_when(page, "cheat_infinite_ammo", lambda on: not on), "cheat_bottomless_clips",
+                     "Bottomless clips", "No reloads; your spare ammo still goes down.")
+        self._toggle(page, "cheat_one_hit_kills", "One-hit kills", "Any hit takes an enemy down.",
+                     "Enemies are left with the least health, so one bullet or one blow finishes them. Some scripted "
+                     "fights may end sooner than they should.")
+        self._toggle(page, "cheat_infinite_adrenaline", "Infinite adrenaline", "The takedown meter stays full.")
+        self._toggle(page, "cheat_infinite_instinct", "Unlimited Bourne Instinct", "Instinct whenever you want it.")
+        self._toggle(page, "cheat_auto_qte", "Auto-complete QTEs", "The button a prompt asks for is pressed for you.",
+                     "Quick-time events and takedown prompts answer themselves a moment after they appear. The "
+                     "prompts in shooting takedowns aren't covered yet.")
         self._remark(page, "While any cheat is on, achievements can't be earned. The ones you have stay.")
 
     def _build_key_binds(self):

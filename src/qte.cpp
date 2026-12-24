@@ -17,12 +17,18 @@
 //
 //   --qte_wasd=false        off
 //   --qte_wasd_log=true     log each QTE and what was pressed
+//
+// Auto QTE (--cheat_auto_qte, cheats.cpp; user, 24 Dec): the button a prompt asks for is pressed for the player,
+// 0.25 s after it comes up, for 0.15 s. Which one: the first ByteProperty named *Button* on the QTE's Kismet action
+// (OnBnQuickAction's Action) or on the takedown branch whose prompt is up (QuickActionButton, +0x68), turned into a
+// face button by its enum value's name (cheats::ButtonFieldOf). A shooting takedown's prompts aren't covered.
 
 #include "generated/default/tbc_pch.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -34,6 +40,7 @@
 #include <rex/runtime.h>
 #include <rex/system/xmemory.h>
 
+#include "cheats.h"
 #include "prompts.h"
 #include "input_mode.h"
 #include "qte.h"
@@ -62,6 +69,27 @@ std::mutex g_mutex;
 std::unordered_map<uint32_t, int> g_kind;  // UFunction -> 0 other, 1 OnBnQuickAction, 2 *Takedown
 uint32_t g_seen_start = 0;
 uint8_t g_blocked = 0;  // directions held when the QTE started: up 1, left 2, down 4, right 8
+// Auto QTE: the button to press (XInput mask) and when (steady_clock ticks); the takedown branches' button field.
+std::atomic<uint16_t> g_auto_mask{0};
+std::atomic<int64_t> g_auto_from{0};
+tbc::cheats::ButtonField g_branch_button;
+// A QTE whose key is random (RandomKeyOverride None): looked for on the action, the controller and the pawn until
+// this tick count (from the next ProcessEvent calls on: the game picks it while the event runs).
+std::atomic<uint32_t> g_pending_action{0};
+std::atomic<int64_t> g_pending_until{0};
+// The QTE's UI screen, read shortly after it's shown for the button it draws.
+std::atomic<uint32_t> g_scene_read{0};
+Clock::time_point g_scene_read_at{};
+// Development: what changes on the action, the controller, the pawn and the HUD in the prompt's first 0.4 s
+// (snapshot before the QTE's event runs).
+std::unordered_map<uint32_t, uint32_t> g_snap[4];
+Clock::time_point g_diff_at{};
+const char* const kWhat[4] = {"action", "controller", "pawn", "HUD"};
+void Watched(const PPCContext& ctx, uint8_t* base, uint32_t action, uint32_t out[4]) {
+  const uint32_t pc = tbc::cheats::PlayerController();
+  out[0] = action, out[1] = pc, out[2] = tbc::cheats::PlayerPawn(ctx, base);
+  out[3] = tbc::cheats::ObjectProp(ctx, base, pc, "myHUD");
+}
 
 bool KeyboardOn() {
   static Clock::time_point next{};
@@ -387,13 +415,14 @@ void RefreshBranches(const PPCContext& ctx, uint8_t* base) {  // holds g_mutex
     if (!g_branch_class) return;
   }
   if (!g_player_class) g_player_class = FindObject(ctx, base, "BourneNative.BnTakedownSequencePlayer", 0);
+  if (tbc::cheats::AutoQte() && !g_branch_button.ok) g_branch_button = tbc::cheats::ButtonFieldOf(ctx, base, g_branch_class);
   ScanBranches(base);
   const auto now = Clock::now();
   g_rescan_until = now + kRescanFor;
   g_rescan_next = now + kRescan;
 }
 
-bool TakedownPromptUp(uint8_t* base) {  // holds g_mutex
+bool TakedownPromptUp(uint8_t* base, uint32_t* which = nullptr) {  // holds g_mutex
   const auto now = Clock::now();
   bool up = false;
   for (Branch& b : g_branches) {
@@ -410,6 +439,7 @@ bool TakedownPromptUp(uint8_t* base) {  // holds g_mutex
     if (start >= 0.0f && time >= start && time <= start + kPromptWindow &&
         now - b.moved < std::chrono::milliseconds(250)) {
       up = true;
+      if (which) *which = b.addr;
     }
   }
   return up;
@@ -474,10 +504,112 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
       g_probe.until = std::max(g_probe.until, until.time_since_epoch().count());
     }
   }
-  if (!REXCVAR_GET(qte_wasd) || !function) return;
+  const bool auto_qte = tbc::cheats::AutoQte();
+  if (auto_qte && g_pending_action.load()) {
+    // The QTE's picked key: the first input-key setting on the action, the controller or the pawn that's set.
+    static Clock::time_point next{};
+    const auto now = Clock::now();
+    // Development (cheat_probe): the script events called while the prompt is up, with the first bytes of their
+    // parameters, each name once per prompt.
+    const bool probing = tbc::cheats::Probing();
+    if (function) {
+      static std::unordered_map<uint32_t, std::string> names;
+      static std::unordered_map<uint32_t, uint32_t> logged;  // function -> the prompt it was logged for
+      auto it = names.find(function);
+      if (it == names.end()) it = names.emplace(function, tbc::prompts::ObjectPathName(ctx, base, function)).first;
+      const uint32_t prompt = g_pending_action.load();
+      if (probing && logged[function] != prompt && !it->second.empty()) {
+        logged[function] = prompt;
+        const uint32_t parms = ctx.r5.u32;
+        std::string bytes;
+        if (parms >= 0x40000000 && parms < 0x80000000) {
+          char hex[8];
+          for (int i = 0; i < 12; ++i) std::snprintf(hex, sizeof(hex), "%02X ", base[parms + i]), bytes += hex;
+        }
+        REXLOG_INFO("cheats: auto QTE probe: event {} on {:08X} parms {}", it->second, ctx.r3.u32, bytes);
+      }
+      // The prompt's button is a UI widget made visible (UIScreenObject:OnChangeVisibility, 24 Dec): its name says
+      // which.
+      if (it->second.ends_with("UIScreenObject:OnChangeVisibility")) {
+        const std::string widget = tbc::prompts::ObjectPathName(ctx, base, ctx.r3.u32);
+        uint16_t mask = 0;
+        for (size_t at = 0, next; at <= widget.size(); at = next + 1) {  // its parts, last first wins below
+          next = widget.find_first_of(".:", at);
+          if (next == std::string::npos) next = widget.size();
+          if (const uint16_t m = tbc::cheats::ButtonOfName(widget.substr(at, next - at))) mask = m;
+        }
+        if (probing) REXLOG_INFO("cheats: auto QTE probe: widget {} shown", widget);
+        const uint32_t scene = Load32(base, ctx.r3.u32 + 0x28);  // the widget's outer: the QuickActionUI scene
+        static uint32_t read_for = 0;  // the prompt its screen was read for
+        if (!mask && read_for != g_pending_action.load()) {
+          read_for = g_pending_action.load();
+          g_scene_read.store(scene);
+          g_scene_read_at = Clock::now() + std::chrono::milliseconds(100);
+        }
+        if (mask) {
+          REXLOG_INFO("cheats: auto QTE: pressing {:04X}", mask);
+          g_auto_mask.store(mask);
+          g_auto_from.store((Clock::now() + std::chrono::milliseconds(200)).time_since_epoch().count());
+          g_pending_action.store(0);
+          return;
+        }
+      }
+    }
+    if (const uint32_t scene = g_scene_read.load(); scene && now >= g_scene_read_at) {
+      // ButtonIndex is the kInputKey value: 1 A, 2 B, 3 X, 4 Y (checked against 5 played prompts, 24 Dec).
+      static constexpr uint16_t kByIndex[5] = {0, 0x1000, 0x2000, 0x4000, 0x8000};
+      const float index = tbc::cheats::QteButtonIndex(ctx, base, scene);
+      if (index < 0.f) {  // the screen's button image not found yet: look again shortly
+        g_scene_read_at = now + std::chrono::milliseconds(50);
+        return;
+      }
+      g_scene_read.store(0);
+      const int i = int(index + 0.5f);
+      const uint16_t mask = i >= 1 && i <= 4 ? kByIndex[i] : 0;
+      REXLOG_INFO("cheats: auto QTE: button index {}: {}", index, mask ? "pressing it" : "not a face button");
+      if (mask) {
+        g_auto_mask.store(mask);
+        g_auto_from.store((now + std::chrono::milliseconds(150)).time_since_epoch().count());
+        g_pending_action.store(0);
+        return;
+      }
+    }
+    uint32_t watched[4];
+    Watched(ctx, base, g_pending_action.load(), watched);
+    if (probing && g_diff_at != Clock::time_point{} && now >= g_diff_at) {
+      g_diff_at = {};
+      for (int i = 0; i < 4; ++i) tbc::cheats::DiffObject(ctx, base, watched[i], kWhat[i], g_snap[i], false);
+    }
+    if (now.time_since_epoch().count() > g_pending_until.load()) {
+      REXLOG_INFO("cheats: auto QTE: no button found for this prompt");
+      g_scene_read.store(0);
+      g_pending_action.store(0);
+    } else if (now >= next) {
+      next = now + std::chrono::milliseconds(30);
+      const uint32_t action = g_pending_action.load();
+      for (const uint32_t obj : {action, watched[1], watched[2], watched[3]}) {
+        if (obj < 0x40000000 || obj >= 0x80000000) continue;
+        const uint32_t cls = Load32(base, obj + 0x30);
+        if (cls < 0x40000000 || cls >= 0x80000000) continue;
+        bool done = false;
+        for (const auto& k : tbc::cheats::KeyFieldsOf(ctx, base, cls)) {
+          const uint8_t v = base[obj + k.offset];
+          if (v == 0 || uint32_t(v) + 1 >= k.count || !k.masks[v]) continue;  // None, MAX, or not a face button
+          REXLOG_INFO("cheats: auto QTE: {}.{} = {}: pressing {:04X}", k.owner, k.name, v, k.masks[v]);
+          g_auto_mask.store(k.masks[v]);
+          g_auto_from.store((now + std::chrono::milliseconds(200)).time_since_epoch().count());
+          g_pending_action.store(0);
+          done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+  }
+  if ((!REXCVAR_GET(qte_wasd) && !auto_qte) || !function) return;
   // With qte_wasd_log the QTE is logged on a controller too, so a keyboard run can be compared.
-  const bool keyboard = KeyboardOn();
-  if (!keyboard && !REXCVAR_GET(qte_wasd_log)) return;
+  const bool keyboard = KeyboardOn() && REXCVAR_GET(qte_wasd);
+  if (!keyboard && !auto_qte && !REXCVAR_GET(qte_wasd_log)) return;
   int kind;  // 0 other, 1 QTE (OnBnQuickAction), 2 a takedown starting
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -490,7 +622,7 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     }
     kind = it->second;
     if (kind == 2) {
-      if (keyboard) RefreshBranches(ctx, base);
+      if (keyboard || auto_qte) RefreshBranches(ctx, base);
       return;
     }
   }
@@ -513,14 +645,75 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     REXLOG_INFO("qte: started, {:.1f} s (+0xEC reads {:.3f}) node {} class {}{}", window, raw, node, cls,
                 keyboard ? "" : " [controller: keys not mapped]");
   }
+  if (auto_qte && live) {
+    const uint32_t cls = Load32(base, action + 0x30);
+    const tbc::cheats::ButtonField field =
+        cls >= 0x40000000 && cls < 0x80000000 ? tbc::cheats::ButtonFieldOf(ctx, base, cls) : tbc::cheats::ButtonField{};
+    const uint8_t value = field.ok ? base[action + field.offset] : 0xFF;
+    const uint16_t mask = value < 16 ? field.masks[value] : 0;
+    if (mask) {
+      REXLOG_INFO("cheats: auto QTE: prompt for value {} ({:.1f} s): pressing {:04X}", value, window, mask);
+      g_auto_mask.store(mask);
+      g_auto_from.store((Clock::now() + std::chrono::milliseconds(250)).time_since_epoch().count());
+    } else {
+      // Random key: found once the game has picked it (above).
+      g_pending_until.store((Clock::now() + std::chrono::milliseconds(int(window * 700))).time_since_epoch().count());
+      g_pending_action.store(action);
+      if (tbc::cheats::Probing()) {  // development: what changes on the action, controller, pawn and HUD
+        tbc::cheats::DumpObject(ctx, base, action, "QTE action at its start");
+        uint32_t watched[4];
+        Watched(ctx, base, action, watched);
+        for (int i = 0; i < 4; ++i) {
+          g_snap[i].clear();
+          tbc::cheats::DiffObject(ctx, base, watched[i], kWhat[i], g_snap[i], true);
+        }
+        g_diff_at = Clock::now() + std::chrono::milliseconds(400);
+      }
+    }
+  }
   if (!keyboard) return;
   const auto until = Clock::now() + std::chrono::milliseconds(int((window + 0.3f) * 1000));
   g_until.store(until.time_since_epoch().count());
   g_starts.fetch_add(1);
 }
 
+// Auto QTE: presses the wanted button in the state the game reads, and finds a takedown prompt's own.
+void AutoPress(uint8_t* base, uint32_t state) {
+  const auto now = Clock::now();
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_branch_class && g_rescan_until != Clock::time_point{} && now < g_rescan_until && now >= g_rescan_next) {
+      g_rescan_next = now + kRescan;
+      ScanBranches(base);
+    }
+    static uint32_t was = 0;
+    uint32_t branch = 0;
+    const bool up = !g_branches.empty() && TakedownPromptUp(base, &branch);
+    if (up && branch != was && g_branch_button.ok) {
+      const uint8_t value = base[branch + g_branch_button.offset];
+      const uint16_t mask = value < 16 ? g_branch_button.masks[value] : 0;
+      REXLOG_INFO("cheats: auto QTE: takedown prompt for value {}: pressing {:04X}", value, mask);
+      if (mask) {
+        g_auto_mask.store(mask);
+        g_auto_from.store((now + std::chrono::milliseconds(250)).time_since_epoch().count());
+      }
+    }
+    was = up ? branch : 0;
+  }
+  const int64_t from = g_auto_from.load(), t = now.time_since_epoch().count();
+  if (!from || t < from) return;
+  if (t > from + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(150)).count()) {
+    g_auto_from.store(0);  // released: one press per prompt
+    return;
+  }
+  const uint16_t buttons = uint16_t(base[state + 4] << 8 | base[state + 5]) | g_auto_mask.load();
+  base[state + 4] = uint8_t(buttons >> 8);
+  base[state + 5] = uint8_t(buttons);
+}
+
 void OnControllerState(uint8_t* base, uint32_t state) {
   if (REXCVAR_GET(qte_probe)) ProbeDiff(base);
+  if (tbc::cheats::AutoQte()) AutoPress(base, state);
   if (!REXCVAR_GET(qte_wasd) || !tbc::input::KeyboardActive()) {
     g_prompt_up.store(false);
     return;

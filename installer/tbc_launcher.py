@@ -41,7 +41,7 @@ from tbc_installer import (APP_NAME, EXE_NAME, IS_WINDOWS, hardware_summary, LAU
                            open_path, resource_dir, shortcut_path, shortcut_target, start_game, style_title_bar,
                            write_shortcut)
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 # Update check: the newest release on GitHub, asked once when the launcher opens.
 RELEASES_API = "https://api.github.com/repos/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/bourne-conspiracy-x360-recomp/releases/latest"
@@ -51,7 +51,7 @@ SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
 # The colours, fonts and controls are launcher_ui.py's (the 007 launcher's design in Bourne's colours, 24 Dec).
 # The last launcher version whose changes need the game rebuilt (src/, the SDK, the build). A
 # launcher-only release leaves this alone, so games built with it aren't asked to reinstall.
-GAME_VERSION = "0.4.3"
+GAME_VERSION = "0.4.4"
 # The FPS counter: off, the frame rate, or the frame rate with frame time, GPU, CPU and memory
 # (--show_fps_detail).
 # The Controls tab's input device (buttons Auto | Xbox | PS | KBM, user 19 Dec): Auto takes controllers and keyboard and
@@ -579,7 +579,6 @@ DEFAULTS = {
     "cheat_infinite_health": False,
     "cheat_infinite_ammo": False,
     "cheat_bottomless_clips": False,
-    "cheat_one_hit_kills": False,
     "cheat_infinite_adrenaline": False,
     "cheat_infinite_instinct": False,
     "cheat_auto_qte": False,
@@ -1605,7 +1604,6 @@ def game_cvars(s, screen=None) -> dict:
     c["cheat_infinite_health"] = bool(s.get("cheat_infinite_health"))
     c["cheat_infinite_ammo"] = bool(s.get("cheat_infinite_ammo"))
     c["cheat_bottomless_clips"] = bool(s.get("cheat_bottomless_clips"))
-    c["cheat_one_hit_kills"] = False  # off the Cheats tab for now (26 Dec); an earlier setting doesn't carry over
     c["cheat_infinite_adrenaline"] = bool(s.get("cheat_infinite_adrenaline"))
     c["cheat_infinite_instinct"] = bool(s.get("cheat_infinite_instinct"))
     c["cheat_auto_qte"] = bool(s.get("cheat_auto_qte"))
@@ -1760,7 +1758,6 @@ LAUNCHER_CVARS = {
     "cheat_infinite_health": ("cheat_infinite_health",),
     "cheat_infinite_ammo": ("cheat_infinite_ammo",),
     "cheat_bottomless_clips": ("cheat_bottomless_clips",),
-    "cheat_one_hit_kills": ("cheat_one_hit_kills",),
     "cheat_infinite_adrenaline": ("cheat_infinite_adrenaline",),
     "cheat_infinite_instinct": ("cheat_infinite_instinct",),
     "cheat_auto_qte": ("cheat_auto_qte",),
@@ -2852,12 +2849,11 @@ class SettingsView(ui.Shell):
                      "The clip and the spare ammo of the weapon in your hands stay as full as they've been.")
         self._toggle(self._group_when(page, "cheat_infinite_ammo", lambda on: not on), "cheat_bottomless_clips",
                      "Bottomless clips", "No reloads; your spare ammo still goes down.")
-        # One-hit kills: taken off the tab for now (user, 26 Dec: it broke mission 1's boss fight); off in the game.
         self._toggle(page, "cheat_infinite_adrenaline", "Infinite adrenaline", "The takedown meter stays full.")
         self._toggle(page, "cheat_infinite_instinct", "Unlimited Bourne Instinct", "Instinct whenever you want it.")
         self._toggle(page, "cheat_auto_qte", "Auto-complete QTEs", "The button a prompt asks for is pressed for you.",
-                     "Quick-time events and takedown prompts answer themselves a moment after they appear. The "
-                     "prompts in shooting takedowns aren't covered yet.")
+                     "Quick-time events and takedown prompts, multi-takedowns and shooting takedowns included, "
+                     "answer themselves a moment after they appear.")
         self._remark(page, "While any cheat is on, achievements can't be earned. The ones you have stay.")
 
     def _build_key_binds(self):

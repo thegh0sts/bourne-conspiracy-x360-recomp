@@ -19,8 +19,6 @@
 //                             highest value it has had, per weapon (found: HmWeapon.AmmoClipCount +0x2B4,
 //                             ReserveAmmoCount +0x2B8)
 //   --cheat_bottomless_clips  only the clip (names with *Clip*): no reloads, the spare ammo still goes down
-//   --cheat_one_hit_kills     every other pawn's Pawn.Health (found: IntProperty +0x2CC) set to 1 (once it's above
-//                             1), so any hit kills it through the game's own damage and death
 //   --cheat_infinite_adrenaline  BnPlayerPawn.CurrentOverdrive (the meter takedowns spend) held at MaximumOverdrive
 //   --cheat_infinite_instinct    the controller's bBourneInstinctEnabled kept on (Instinct's radar spends the
 //                             adrenaline meter: Infinite adrenaline keeps it going)
@@ -63,8 +61,6 @@ REXCVAR_DEFINE_BOOL(cheat_infinite_ammo, false, "Cheats",
                     "Infinite ammo: the weapon's ammo never goes down (achievements can't be earned)");
 REXCVAR_DEFINE_BOOL(cheat_bottomless_clips, false, "Cheats",
                     "Bottomless clips: no reloads, the spare ammo still goes down (achievements can't be earned)");
-REXCVAR_DEFINE_BOOL(cheat_one_hit_kills, false, "Cheats",
-                    "One-hit kills: any hit takes an enemy down (achievements can't be earned)");
 REXCVAR_DEFINE_BOOL(cheat_infinite_adrenaline, false, "Cheats",
                     "Infinite adrenaline: the takedown meter stays full (achievements can't be earned)");
 REXCVAR_DEFINE_BOOL(cheat_infinite_instinct, false, "Cheats",
@@ -284,58 +280,6 @@ void SetBool(const PPCContext& ctx, uint8_t* base, uint32_t object, const char* 
   if (want != v) Store32(base, object + p->offset, want);
 }
 
-// One-hit kills: the pawns in the world (rescanned every 2 s; a class's "is a Pawn" cached), each other one's Health
-// set to 1 while it's above 1. The player's (and whatever the player controls) is left alone.
-std::unordered_map<uint32_t, bool> g_is_pawn;  // class -> derives from Engine.Pawn
-std::vector<uint32_t> g_pawns;
-auto g_pawn_scan = std::chrono::steady_clock::time_point{};
-bool IsPawnClass(const PPCContext& ctx, uint8_t* base, uint32_t cls) {
-  if (const auto it = g_is_pawn.find(cls); it != g_is_pawn.end()) return it->second;
-  bool pawn = false;
-  int guard = 0;
-  for (uint32_t s = cls; IsObject(s) && ++guard < 32; s = Load32(base, s + kSuper)) {
-    if (PathName(ctx, base, s) == "Engine.Pawn") {
-      pawn = true;
-      break;
-    }
-  }
-  g_is_pawn.emplace(cls, pawn);
-  return pawn;
-}
-void OneHitKills(const PPCContext& ctx, uint8_t* base, uint32_t player_pawn) {
-  const auto now = std::chrono::steady_clock::now();
-  if (now >= g_pawn_scan) {
-    g_pawn_scan = now + std::chrono::seconds(2);
-    g_pawns.clear();
-    const uint32_t data = Load32(base, kObjects), count = Load32(base, kObjects + 4);
-    if (!Readable(data) || count > 2000000) return;
-    for (uint32_t i = 0; i < count; ++i) {
-      const uint32_t o = Load32(base, data + 4 * i);
-      if (!IsObject(o)) continue;
-      const uint32_t cls = Load32(base, o + kClass);
-      if (IsObject(cls) && IsPawnClass(ctx, base, cls) && PathName(ctx, base, o).find("Default__") == std::string::npos)
-        g_pawns.push_back(o);
-    }
-  }
-  int set = 0;
-  for (const uint32_t pawn : g_pawns) {
-    if (pawn == player_pawn || !IsObject(pawn)) continue;
-    const Prop* health = Find(ctx, base, pawn, "Health");
-    if (!health || health->kind != Kind::kInt) continue;
-    const int32_t h = int32_t(Load32(base, pawn + health->offset));
-    // Boss fights are scripted on the boss's health (mission 1's broke with it held at 1: 25 Dec): bosses are left
-    // alone. Each pawn class is logged once, to find the ones that need skipping.
-    const std::string& cls = PathName(ctx, base, Load32(base, pawn + kClass));
-    const bool boss = Contains(cls, "Boss") || Contains(PathName(ctx, base, pawn), "Boss");
-    LogOnce("onehitclass" + cls, "cheats: one-hit kills: pawn class " + cls + " (" + Tail(PathName(ctx, base, pawn)) +
-                                     ", health " + std::to_string(h) + ")" + (boss ? ": a boss, left alone" : ""));
-    if (boss) continue;
-    if (h > 1) Store32(base, pawn + health->offset, 1), ++set;
-  }
-  if (set) LogOnce("onehit", "cheats: one-hit kills: other pawns' Pawn.Health set to 1 (" + std::to_string(set) +
-                                 " now, of " + std::to_string(g_pawns.size()) + " pawns)");
-}
-
 // cheat_probe: the properties once per object, then their numbers' changes (at most 40 lines a second).
 std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> g_probe_last;
 void Probe(const PPCContext& ctx, uint8_t* base, uint32_t object, const char* what) {
@@ -382,7 +326,7 @@ void Probe(const PPCContext& ctx, uint8_t* base, uint32_t object, const char* wh
 
 bool Active() {
   return REXCVAR_GET(cheat_infinite_health) || REXCVAR_GET(cheat_infinite_ammo) || REXCVAR_GET(cheat_bottomless_clips) ||
-         REXCVAR_GET(cheat_one_hit_kills) || REXCVAR_GET(cheat_infinite_adrenaline) ||
+         REXCVAR_GET(cheat_infinite_adrenaline) ||
          REXCVAR_GET(cheat_infinite_instinct) || REXCVAR_GET(cheat_auto_qte);
 }
 
@@ -622,6 +566,37 @@ float QteButtonIndex(const PPCContext& ctx, uint8_t* base, uint32_t scene) {
   return -1.f;
 }
 
+float HudButtonIndex(const PPCContext& ctx, uint8_t* base) {
+  // Multi-takedown prompts draw their button with the HUD package's own material, BourneHUD.ButtonPresses1_M: its
+  // ButtonIndex changed with each prompt (3, then 4) while the QTE screens' copies kept theirs (26 Dec).
+  static uint32_t material = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    if (IsObject(material) && IsObject(Load32(base, material + kClass)) &&
+        PathName(ctx, base, material) == "BourneHUD.ButtonPresses1_M") {
+      const Prop* p = Find(ctx, base, material, "ScalarParameterValues");
+      if (p && p->type == "ArrayProperty") {
+        const uint32_t values = Load32(base, material + p->offset), n = Load32(base, material + p->offset + 4);
+        if (n && n <= 64 && Readable(values) && Readable(values + 24 * n))
+          for (uint32_t k = 0; k < n; ++k)
+            if (FNameText(base, Load32(base, values + 24 * k)) == "ButtonIndex")
+              return AsFloat(Load32(base, values + 24 * k + 4));
+      }
+    }
+    if (pass) break;
+    material = 0;  // not found (first use, or the package reloaded): look it up
+    const uint32_t data = Load32(base, kObjects), count = Load32(base, kObjects + 4);
+    if (!Readable(data) || count > 2000000) return -1.f;
+    for (uint32_t i = 0; i < count && !material; ++i) {
+      const uint32_t o = Load32(base, data + 4 * i);
+      if (!IsObject(o) || !IsObject(Load32(base, o + kClass))) continue;
+      if (!Tail(PathName(ctx, base, Load32(base, o + kClass))).starts_with("MaterialInstance")) continue;
+      if (PathName(ctx, base, o) == "BourneHUD.ButtonPresses1_M") material = o;
+    }
+    if (material) REXLOG_INFO("cheats: auto QTE: takedown button material BourneHUD.ButtonPresses1_M at {:08X}", material);
+  }
+  return -1.f;
+}
+
 void DumpTree(const PPCContext& ctx, uint8_t* base, uint32_t root, const char* what) {
   if (!IsObject(root)) return;
   const uint32_t data = Load32(base, kObjects), count = Load32(base, kObjects + 4);
@@ -690,7 +665,7 @@ void BlockAchievements(rex::system::AchievementManager& achievements) {
 
 void OnProcessEvent(const PPCContext& ctx, uint8_t* base) {
   const bool health = REXCVAR_GET(cheat_infinite_health), ammo = REXCVAR_GET(cheat_infinite_ammo),
-             clips = REXCVAR_GET(cheat_bottomless_clips), one_hit = REXCVAR_GET(cheat_one_hit_kills),
+             clips = REXCVAR_GET(cheat_bottomless_clips),
              adrenaline = REXCVAR_GET(cheat_infinite_adrenaline), instinct = REXCVAR_GET(cheat_infinite_instinct),
              probe = REXCVAR_GET(cheat_probe);
   if (!Active() && !probe) return;
@@ -750,7 +725,6 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base) {
   // Bourne Instinct: the controller's bBourneInstinctEnabled (+0x5E0), which levels switch off at times, kept on.
   // Using it drains the adrenaline meter (InstinctRadarOverdriveDrainTimer), which Infinite adrenaline covers.
   if (instinct) SetBool(ctx, base, controller, "bBourneInstinctEnabled", true);
-  if (one_hit) OneHitKills(ctx, base, pawn);
   if (probe) {
     if (g_probe_last.size() > 32) g_probe_last.clear();
     Probe(ctx, base, controller, "controller");

@@ -79,9 +79,14 @@ std::atomic<uint32_t> g_pending_action{0};
 std::atomic<int64_t> g_pending_until{0};
 // The QTE's UI screen, read shortly after it's shown for the button it draws.
 std::atomic<uint32_t> g_scene_read{0};
-// Development: a multi-takedown's random button, looked for at prompt-up and every 0.2 s after (count left).
-std::atomic<int> g_td_probe{0};
-std::atomic<int64_t> g_td_probe_at{0};
+// A multi-takedown prompt's random button, read from the HUD's button material (26 Dec).
+std::atomic<int> g_td_read{0};  // tries left
+std::atomic<int64_t> g_td_read_at{0};
+std::atomic<bool> g_shooting_active{false};  // a shooting takedown is playing (AutoPress)
+// Until when the HUD button material is watched: a prompt that comes without a new branch (a multi-takedown's third,
+// 26 Dec) still changes its ButtonIndex.
+std::atomic<int64_t> g_td_watch_until{0};
+float g_td_last = -2.f;  // the HUD button last seen while watching (ProcessEvent thread only)
 Clock::time_point g_scene_read_at{};
 // Development: what changes on the action, the controller, the pawn and the HUD in the prompt's first 0.4 s
 // (snapshot before the QTE's event runs).
@@ -508,12 +513,43 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     }
   }
   const bool auto_qte = tbc::cheats::AutoQte();
-  if (auto_qte && g_td_probe.load() > 0 && Clock::now().time_since_epoch().count() >= g_td_probe_at.load()) {
-    static constexpr const char* kWhen[4] = {"takedown +0.6 s", "takedown +0.4 s", "takedown +0.2 s",
-                                             "takedown prompt up"};
-    const int left = g_td_probe.fetch_sub(1) - 1;
-    g_td_probe_at.store((Clock::now() + std::chrono::milliseconds(200)).time_since_epoch().count());
-    tbc::cheats::LogButtonMaterials(ctx, base, kWhen[left]);
+  // A multi-takedown prompt's random button: read from the HUD's button material shortly after it's up.
+  if (auto_qte && g_td_read.load() > 0 && Clock::now().time_since_epoch().count() >= g_td_read_at.load()) {
+    const auto now = Clock::now();
+    static constexpr uint16_t kByIndex[5] = {0, 0x1000, 0x2000, 0x4000, 0x8000};  // kInputKey: 1 A, 2 B, 3 X, 4 Y
+    const float index = tbc::cheats::HudButtonIndex(ctx, base);
+    const int i = int(index + 0.5f);
+    const uint16_t mask = index >= 0.f && i >= 1 && i <= 4 ? kByIndex[i] : 0;
+    if (!mask && g_td_read.fetch_sub(1) > 1) {  // not readable yet: look again shortly
+      g_td_read_at.store((now + std::chrono::milliseconds(50)).time_since_epoch().count());
+    } else {
+      g_td_read.store(0);
+      REXLOG_INFO("cheats: auto QTE: takedown button index {}: {}", index, mask ? "pressing it" : "not a face button");
+      if (mask) {
+        g_auto_mask.store(mask);
+        g_auto_from.store((now + std::chrono::milliseconds(150)).time_since_epoch().count());
+      }
+      if (tbc::cheats::Probing()) tbc::cheats::LogButtonMaterials(ctx, base, "takedown prompt");
+    }
+  }
+  // While takedown prompts are coming (a multi-takedown, a shooting takedown), a change of the HUD's button is a new
+  // prompt too: read it as above.
+  if (auto_qte && (g_shooting_active.load() || Clock::now().time_since_epoch().count() < g_td_watch_until.load())) {
+    static Clock::time_point next{};
+    const auto now = Clock::now();
+    float& last = g_td_last;
+    if (now >= next) {
+      next = now + std::chrono::milliseconds(50);
+      const float index = tbc::cheats::HudButtonIndex(ctx, base);
+      if (index != last && last != -2.f && index >= 1.f && index <= 4.f && g_td_read.load() == 0) {
+        REXLOG_INFO("cheats: auto QTE: takedown button changed to {}: a new prompt", index);
+        g_td_read_at.store((now + std::chrono::milliseconds(100)).time_since_epoch().count());
+        g_td_read.store(10);
+      }
+      last = index;
+    }
+  } else {
+    g_td_last = -2.f;  // re-seeded at the next watch ("not read yet")
   }
   if (auto_qte && g_pending_action.load()) {
     // The QTE's picked key: the first input-key setting on the action, the controller or the pawn that's set.
@@ -633,6 +669,9 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     kind = it->second;
     if (kind == 2) {
       if (keyboard || auto_qte) RefreshBranches(ctx, base);
+      // A takedown starting: watch the HUD's button from now, so the first prompt counts even if no branch shows it.
+      if (auto_qte)
+        g_td_watch_until.store((Clock::now() + std::chrono::seconds(8)).time_since_epoch().count());
       return;
     }
   }
@@ -703,9 +742,10 @@ void AutoPress(uint8_t* base, uint32_t state) {
       const uint8_t value = base[branch + g_branch_button.offset];
       const uint16_t mask = value < 16 ? g_branch_button.masks[value] : 0;
       REXLOG_INFO("cheats: auto QTE: takedown prompt for value {}: pressing {:04X}", value, mask);
-      if (!mask) {  // a random button (multi-takedowns): look for where it's drawn
-        g_td_probe_at.store(now.time_since_epoch().count());
-        g_td_probe.store(4);
+      if (!mask) {  // a random button (multi-takedowns): read where it's drawn (above)
+        g_td_read_at.store((now + std::chrono::milliseconds(100)).time_since_epoch().count());
+        g_td_read.store(10);
+        g_td_watch_until.store((now + std::chrono::seconds(6)).time_since_epoch().count());
       }
       if (mask) {
         g_auto_mask.store(mask);
@@ -713,6 +753,27 @@ void AutoPress(uint8_t* base, uint32_t state) {
       }
     }
     was = up ? branch : 0;
+    // Shooting takedowns: each prompt steps the sequence player's QuickActionStageIdx (+0x74) while its +0x5C is
+    // set (see g_players); the button is read from the HUD's button material like a multi-takedown's (26 Dec).
+    static uint32_t stage_was = 0xFFFFFFFF;
+    uint32_t active = 0;
+    for (const uint32_t pl : g_players) {
+      if (!ReadableNow(pl + 0x30) || !ReadableNow(pl + 0x78) || Load32(base, pl + 0x30) != g_player_class) continue;
+      if (Load32(base, pl + 0x5C) != 0) active = pl;
+    }
+    g_shooting_active.store(active != 0);
+    if (active) {
+      const uint32_t stage = Load32(base, active + 0x74);
+      if (stage != stage_was) {
+        REXLOG_INFO("cheats: auto QTE: shooting takedown prompt (stage {})", stage);
+        // At a takedown's first prompt the HUD's button changed ~0.2 s after the stage did (26 Dec): read later.
+        g_td_read_at.store((now + std::chrono::milliseconds(300)).time_since_epoch().count());
+        g_td_read.store(10);
+      }
+      stage_was = stage;
+    } else {
+      stage_was = 0xFFFFFFFF;
+    }
   }
   const int64_t from = g_auto_from.load(), t = now.time_since_epoch().count();
   if (!from || t < from) return;

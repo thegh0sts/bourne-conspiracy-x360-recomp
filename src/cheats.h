@@ -38,6 +38,8 @@ uint16_t ButtonOfName(std::string name);
 void DumpTree(const PPCContext& ctx, uint8_t* base, uint32_t root, const char* what);
 // The button a QTE screen (QuickActionUI) shows: its button image's material ButtonIndex, -1 when not found.
 float QteButtonIndex(const PPCContext& ctx, uint8_t* base, uint32_t scene);
+// The button a multi-takedown prompt shows: BourneHUD.ButtonPresses1_M's ButtonIndex, -1 when not found.
+float HudButtonIndex(const PPCContext& ctx, uint8_t* base);
 // Development: logs every material's ButtonIndex and the UI scenes open.
 void LogButtonMaterials(const PPCContext& ctx, uint8_t* base, const char* when);
 // Every input-key ByteProperty of a class (enum kInputKey_*), with the face button of each value.

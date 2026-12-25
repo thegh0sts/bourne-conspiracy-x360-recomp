@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.4 (2026-12-26)
+
+**Cheats.** Game code only (SDK bundle unchanged, tbc32); needs a reinstall.
 
 ### Cheats
-- **New Cheats tab** (launcher): **Infinite health** (the engine's god mode, and Bourne's health held at its highest; scripted deaths still happen) and **Infinite ammo** (the clip and spare ammo of the weapon in hand never go down). Also **Bottomless clips** (no reloads, spare ammo still goes down), **Infinite adrenaline** (the takedown meter, held at its cap where the game has one) and **Unlimited Bourne Instinct**, and **Auto-complete QTEs** (the button a quick-time event or takedown prompt asks for is pressed 0.25 s after it appears; read from the prompt's own button setting and its enum's names; not yet the shooting takedowns' prompts). `src/cheats.cpp` finds the variables by name through Unreal's reflection (the player controller's `bGodMode`, the pawn's health, the weapon's ammo and clip), so no offsets are hard-coded. While any cheat is on, achievements can't be earned (the runtime's list is emptied for the session; earned ones stay). `--cheat_probe` logs the player's controller, pawn and weapon properties and their changes, for development.
+- **New Cheats tab** (launcher): **Infinite health** (the engine's god mode, and Bourne's health held at its highest; scripted deaths still happen), **Infinite ammo** (the clip and spare ammo of the weapon in hand never go down) and **Bottomless clips** (no reloads, spare ammo still goes down), **Infinite adrenaline** (`BnPlayerPawn.CurrentOverdrive` held at `MaximumOverdrive`, so a takedown is always ready), **Unlimited Bourne Instinct** (the controller's `bBourneInstinctEnabled` kept on), and **Auto-complete QTEs**: quick-time events, takedown prompts, multi-takedowns and shooting takedowns press their own button. A random button is read from the material its prompt draws with, `ButtonPresses1_M`'s `ButtonIndex` (kInputKey: 1 A, 2 B, 3 X, 4 Y): the QTE screen's copy (`QuickActionUI` > `QuickActionButton`), or the HUD's (`BourneHUD.ButtonPresses1_M`) for takedowns, watched while a takedown plays so prompts without a new branch count too; a fixed one from the takedown branch's `QuickActionButton`. `src/cheats.cpp` finds everything by name through Unreal's reflection, so no offsets are hard-coded. While any cheat is on, achievements can't be earned (the runtime's list is emptied for the session; earned ones stay). `--cheat_probe` logs the player's controller, pawn and weapon properties and their changes, and the QTE diagnostics, for development.
+- One-hit kills was tried and dropped: holding every other pawn's health at 1 broke mission 1's boss fight, and Infinite adrenaline already gives a takedown whenever you want one.
 
 ## 0.4.3 (2026-12-24)
 

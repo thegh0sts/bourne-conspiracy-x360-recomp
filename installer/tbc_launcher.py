@@ -1605,7 +1605,7 @@ def game_cvars(s, screen=None) -> dict:
     c["cheat_infinite_health"] = bool(s.get("cheat_infinite_health"))
     c["cheat_infinite_ammo"] = bool(s.get("cheat_infinite_ammo"))
     c["cheat_bottomless_clips"] = bool(s.get("cheat_bottomless_clips"))
-    c["cheat_one_hit_kills"] = bool(s.get("cheat_one_hit_kills"))
+    c["cheat_one_hit_kills"] = False  # off the Cheats tab for now (26 Dec); an earlier setting doesn't carry over
     c["cheat_infinite_adrenaline"] = bool(s.get("cheat_infinite_adrenaline"))
     c["cheat_infinite_instinct"] = bool(s.get("cheat_infinite_instinct"))
     c["cheat_auto_qte"] = bool(s.get("cheat_auto_qte"))
@@ -2852,9 +2852,7 @@ class SettingsView(ui.Shell):
                      "The clip and the spare ammo of the weapon in your hands stay as full as they've been.")
         self._toggle(self._group_when(page, "cheat_infinite_ammo", lambda on: not on), "cheat_bottomless_clips",
                      "Bottomless clips", "No reloads; your spare ammo still goes down.")
-        self._toggle(page, "cheat_one_hit_kills", "One-hit kills", "Any hit takes an enemy down.",
-                     "Enemies are left with the least health, so one bullet or one blow finishes them. Some scripted "
-                     "fights may end sooner than they should.")
+        # One-hit kills: taken off the tab for now (user, 26 Dec: it broke mission 1's boss fight); off in the game.
         self._toggle(page, "cheat_infinite_adrenaline", "Infinite adrenaline", "The takedown meter stays full.")
         self._toggle(page, "cheat_infinite_instinct", "Unlimited Bourne Instinct", "Instinct whenever you want it.")
         self._toggle(page, "cheat_auto_qte", "Auto-complete QTEs", "The button a prompt asks for is pressed for you.",

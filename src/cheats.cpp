@@ -323,6 +323,13 @@ void OneHitKills(const PPCContext& ctx, uint8_t* base, uint32_t player_pawn) {
     const Prop* health = Find(ctx, base, pawn, "Health");
     if (!health || health->kind != Kind::kInt) continue;
     const int32_t h = int32_t(Load32(base, pawn + health->offset));
+    // Boss fights are scripted on the boss's health (mission 1's broke with it held at 1: 25 Dec): bosses are left
+    // alone. Each pawn class is logged once, to find the ones that need skipping.
+    const std::string& cls = PathName(ctx, base, Load32(base, pawn + kClass));
+    const bool boss = Contains(cls, "Boss") || Contains(PathName(ctx, base, pawn), "Boss");
+    LogOnce("onehitclass" + cls, "cheats: one-hit kills: pawn class " + cls + " (" + Tail(PathName(ctx, base, pawn)) +
+                                     ", health " + std::to_string(h) + ")" + (boss ? ": a boss, left alone" : ""));
+    if (boss) continue;
     if (h > 1) Store32(base, pawn + health->offset, 1), ++set;
   }
   if (set) LogOnce("onehit", "cheats: one-hit kills: other pawns' Pawn.Health set to 1 (" + std::to_string(set) +
@@ -548,6 +555,40 @@ void DumpObject(const PPCContext& ctx, uint8_t* base, uint32_t obj, const char* 
     line += (line.empty() ? "" : ", ") + p.owner + "." + p.name + "=" + text;
   }
   REXLOG_INFO("cheats: auto QTE probe: {} {:08X}: {}", what, obj, line);
+}
+
+void LogButtonMaterials(const PPCContext& ctx, uint8_t* base, const char* when) {
+  // Development: every material instance with a ButtonIndex scalar (the QTE screen's way of drawing its button), and
+  // the UI scenes open, to find a multi-takedown's button (25 Dec).
+  const uint32_t data = Load32(base, kObjects), count = Load32(base, kObjects + 4);
+  if (!Readable(data) || count > 2000000) return;
+  std::string scenes;
+  int found = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t o = Load32(base, data + 4 * i);
+    if (!IsObject(o)) continue;
+    const uint32_t cls = Load32(base, o + kClass);
+    if (!IsObject(cls)) continue;
+    const std::string cls_name = Tail(PathName(ctx, base, cls));
+    if (cls_name == "UIScene" || cls_name.ends_with("Scene")) {
+      const std::string& path = PathName(ctx, base, o);
+      if (path.starts_with("Transient.") && scenes.size() < 600) scenes += (scenes.empty() ? "" : ", ") + Tail(path);
+      continue;
+    }
+    if (!cls_name.starts_with("MaterialInstance")) continue;
+    const Prop* p = Find(ctx, base, o, "ScalarParameterValues");
+    if (!p || p->type != "ArrayProperty") continue;
+    const uint32_t values = Load32(base, o + p->offset), n = Load32(base, o + p->offset + 4);
+    if (!n || n > 64 || !Readable(values) || !Readable(values + 24 * n)) continue;
+    for (uint32_t k = 0; k < n; ++k) {
+      if (FNameText(base, Load32(base, values + 24 * k)) != "ButtonIndex") continue;
+      if (++found <= 20)
+        REXLOG_INFO("cheats: auto QTE probe: {}: {} ButtonIndex {}", when, PathName(ctx, base, o),
+                    AsFloat(Load32(base, values + 24 * k + 4)));
+      break;
+    }
+  }
+  REXLOG_INFO("cheats: auto QTE probe: {}: {} button materials; scenes open: {}", when, found, scenes);
 }
 
 float QteButtonIndex(const PPCContext& ctx, uint8_t* base, uint32_t scene) {

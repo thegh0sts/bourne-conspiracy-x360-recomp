@@ -79,6 +79,9 @@ std::atomic<uint32_t> g_pending_action{0};
 std::atomic<int64_t> g_pending_until{0};
 // The QTE's UI screen, read shortly after it's shown for the button it draws.
 std::atomic<uint32_t> g_scene_read{0};
+// Development: a multi-takedown's random button, looked for at prompt-up and every 0.2 s after (count left).
+std::atomic<int> g_td_probe{0};
+std::atomic<int64_t> g_td_probe_at{0};
 Clock::time_point g_scene_read_at{};
 // Development: what changes on the action, the controller, the pawn and the HUD in the prompt's first 0.4 s
 // (snapshot before the QTE's event runs).
@@ -505,6 +508,13 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     }
   }
   const bool auto_qte = tbc::cheats::AutoQte();
+  if (auto_qte && g_td_probe.load() > 0 && Clock::now().time_since_epoch().count() >= g_td_probe_at.load()) {
+    static constexpr const char* kWhen[4] = {"takedown +0.6 s", "takedown +0.4 s", "takedown +0.2 s",
+                                             "takedown prompt up"};
+    const int left = g_td_probe.fetch_sub(1) - 1;
+    g_td_probe_at.store((Clock::now() + std::chrono::milliseconds(200)).time_since_epoch().count());
+    tbc::cheats::LogButtonMaterials(ctx, base, kWhen[left]);
+  }
   if (auto_qte && g_pending_action.load()) {
     // The QTE's picked key: the first input-key setting on the action, the controller or the pawn that's set.
     static Clock::time_point next{};
@@ -693,6 +703,10 @@ void AutoPress(uint8_t* base, uint32_t state) {
       const uint8_t value = base[branch + g_branch_button.offset];
       const uint16_t mask = value < 16 ? g_branch_button.masks[value] : 0;
       REXLOG_INFO("cheats: auto QTE: takedown prompt for value {}: pressing {:04X}", value, mask);
+      if (!mask) {  // a random button (multi-takedowns): look for where it's drawn
+        g_td_probe_at.store(now.time_since_epoch().count());
+        g_td_probe.store(4);
+      }
       if (mask) {
         g_auto_mask.store(mask);
         g_auto_from.store((now + std::chrono::milliseconds(250)).time_since_epoch().count());

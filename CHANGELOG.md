@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.5 (2026-12-27)
+
+**Install fix for Visual Studio 2022, and the NVIDIA reset fix on every NVIDIA card.** Needs the new SDK bundle (tbc33: native renderer patch `0044-kill-mode-switches` changed, and built with `_USE_STD_VECTOR_ALGORITHMS=0`) and a reinstall.
+
+### Install
+- **Fixed: the install failed for some players with Visual Studio 2022** ("undefined symbol: `__std_find_first_of_trivial_pos_2`" when linking `tbc.exe`, from spdlog in the SDK). The 0.4.3 and 0.4.4 SDK bundle (tbc32) was built with Visual Studio 2026's MSVC 14.51, whose STL calls vectorized helpers an older MSVC (here 14.42) doesn't have; the SDK's static libraries are linked with the player's own MSVC. `tools\build_sdk.bat` now builds the SDK with `_USE_STD_VECTOR_ALGORITHMS=0`, so its libraries call none of them.
+
+### Graphics
+- **NVIDIA graphics driver resets on RTX 40 cards (and older):** the fix RTX 50 cards have had since 0.4.0 is now on for every NVIDIA GPU. Pixel kills end with OpTerminateInvocation instead of OpKill (`BOTS_GFX_TERMINATE` now defaults to on for vendor 0x10DE; demote stays as it was: off on RTX 50 only). An RTX 4070 Ti player (driver 621.47, demote on) got resets with the driver's "instruction pointer (invalid)" fault about 1.5 minutes in, the signature of NVIDIA bug 7238212; with `BOTS_GFX_TERMINATE=1` they played on without one (27 Dec). `BOTS_GFX_TERMINATE=0` turns it off.
+
+### Cheats
+- **Auto-complete QTEs also presses the triggers and the right stick:** a QTE asking for RT got no press (its `ButtonIndex` 5 was skipped as "not a face button"). kInputKey 5 RT, 6 LT and 7 RS now press the right trigger, the left trigger or the right stick's click (`kPressRT` / `kPressLT`: unused XInput button bits turned into a full trigger in `AutoPress`).
+
 ## 0.4.4 (2026-12-26)
 
 **Cheats.** Game code only (SDK bundle unchanged, tbc32); needs a reinstall.

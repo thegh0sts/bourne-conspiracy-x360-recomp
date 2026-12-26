@@ -121,8 +121,13 @@ if "%TBC_NATIVE%"=="1" (
 ) else (
   set "EXTRA=-DREXGLUE_USE_VULKAN=OFF -DREXGLUE_BUILD_XENOS=ON -DREXGLUE_EXTRA_GPU_PLUGINS="
 )
+rem The SDK's libraries are linked on the player's PC with the player's own Visual Studio: built with a newer
+rem MSVC than theirs, its STL headers call vectorized helpers the older STL doesn't have (27 Dec 2026: built with
+rem VS 2026's 14.51, a VS 2022 14.42 install failed with "undefined symbol: __std_find_first_of_trivial_pos_2" in
+rem spdlog). _USE_STD_VECTOR_ALGORITHMS=0 makes the STL use its plain loops, so the libraries need none of them.
+rem CMAKE_CXX_FLAGS repeats the preset's -march=x86-64-v2 (a value given here replaces the preset's).
 pushd "%SDK%"
-cmake --preset win-amd64 -DREXGLUE_ENABLE_FIDELITYFX=ON "-DPYTHON_EXECUTABLE=!PYEXE:\=/!" "-DPython3_EXECUTABLE=!PYEXE:\=/!" !EXTRA! || (popd & exit /b 1)
+cmake --preset win-amd64 -DREXGLUE_ENABLE_FIDELITYFX=ON "-DPYTHON_EXECUTABLE=!PYEXE:\=/!" "-DPython3_EXECUTABLE=!PYEXE:\=/!" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2 -D_USE_STD_VECTOR_ALGORITHMS=0" !EXTRA! || (popd & exit /b 1)
 rem A fresh install folder: files from earlier builds (the Release copies, the Xenos plugin) would
 rem otherwise stay in it and be packed into the installer's SDK bundle.
 if exist out\install\win-amd64 rmdir /s /q out\install\win-amd64

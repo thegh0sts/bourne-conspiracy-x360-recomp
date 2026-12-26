@@ -87,6 +87,9 @@ std::atomic<bool> g_shooting_active{false};  // a shooting takedown is playing (
 // 26 Dec) still changes its ButtonIndex.
 std::atomic<int64_t> g_td_watch_until{0};
 float g_td_last = -2.f;  // the HUD button last seen while watching (ProcessEvent thread only)
+// ButtonIndex (kInputKey) -> press mask: 1 A, 2 B, 3 X, 4 Y, 5 RT, 6 LT, 7 RS (A-Y checked 24-26 Dec, RT seen 27 Dec).
+constexpr uint16_t kByIndex[8] = {0, 0x1000, 0x2000, 0x4000, 0x8000, tbc::cheats::kPressRT, tbc::cheats::kPressLT,
+                                  tbc::cheats::kPressRS};
 Clock::time_point g_scene_read_at{};
 // Development: what changes on the action, the controller, the pawn and the HUD in the prompt's first 0.4 s
 // (snapshot before the QTE's event runs).
@@ -516,15 +519,14 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
   // A multi-takedown prompt's random button: read from the HUD's button material shortly after it's up.
   if (auto_qte && g_td_read.load() > 0 && Clock::now().time_since_epoch().count() >= g_td_read_at.load()) {
     const auto now = Clock::now();
-    static constexpr uint16_t kByIndex[5] = {0, 0x1000, 0x2000, 0x4000, 0x8000};  // kInputKey: 1 A, 2 B, 3 X, 4 Y
     const float index = tbc::cheats::HudButtonIndex(ctx, base);
     const int i = int(index + 0.5f);
-    const uint16_t mask = index >= 0.f && i >= 1 && i <= 4 ? kByIndex[i] : 0;
+    const uint16_t mask = index >= 0.f && i >= 1 && i < 8 ? kByIndex[i] : 0;
     if (!mask && g_td_read.fetch_sub(1) > 1) {  // not readable yet: look again shortly
       g_td_read_at.store((now + std::chrono::milliseconds(50)).time_since_epoch().count());
     } else {
       g_td_read.store(0);
-      REXLOG_INFO("cheats: auto QTE: takedown button index {}: {}", index, mask ? "pressing it" : "not a face button");
+      REXLOG_INFO("cheats: auto QTE: takedown button index {}: {}", index, mask ? "pressing it" : "not a button it can press");
       if (mask) {
         g_auto_mask.store(mask);
         g_auto_from.store((now + std::chrono::milliseconds(150)).time_since_epoch().count());
@@ -541,7 +543,7 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     if (now >= next) {
       next = now + std::chrono::milliseconds(50);
       const float index = tbc::cheats::HudButtonIndex(ctx, base);
-      if (index != last && last != -2.f && index >= 1.f && index <= 4.f && g_td_read.load() == 0) {
+      if (index != last && last != -2.f && index >= 1.f && index <= 7.f && g_td_read.load() == 0) {
         REXLOG_INFO("cheats: auto QTE: takedown button changed to {}: a new prompt", index);
         g_td_read_at.store((now + std::chrono::milliseconds(100)).time_since_epoch().count());
         g_td_read.store(10);
@@ -603,7 +605,6 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
     }
     if (const uint32_t scene = g_scene_read.load(); scene && now >= g_scene_read_at) {
       // ButtonIndex is the kInputKey value: 1 A, 2 B, 3 X, 4 Y (checked against 5 played prompts, 24 Dec).
-      static constexpr uint16_t kByIndex[5] = {0, 0x1000, 0x2000, 0x4000, 0x8000};
       const float index = tbc::cheats::QteButtonIndex(ctx, base, scene);
       if (index < 0.f) {  // the screen's button image not found yet: look again shortly
         g_scene_read_at = now + std::chrono::milliseconds(50);
@@ -611,8 +612,8 @@ void OnProcessEvent(const PPCContext& ctx, uint8_t* base, uint32_t function) {
       }
       g_scene_read.store(0);
       const int i = int(index + 0.5f);
-      const uint16_t mask = i >= 1 && i <= 4 ? kByIndex[i] : 0;
-      REXLOG_INFO("cheats: auto QTE: button index {}: {}", index, mask ? "pressing it" : "not a face button");
+      const uint16_t mask = i >= 1 && i < 8 ? kByIndex[i] : 0;
+      REXLOG_INFO("cheats: auto QTE: button index {}: {}", index, mask ? "pressing it" : "not a button it can press");
       if (mask) {
         g_auto_mask.store(mask);
         g_auto_from.store((now + std::chrono::milliseconds(150)).time_since_epoch().count());
@@ -781,9 +782,13 @@ void AutoPress(uint8_t* base, uint32_t state) {
     g_auto_from.store(0);  // released: one press per prompt
     return;
   }
-  const uint16_t buttons = uint16_t(base[state + 4] << 8 | base[state + 5]) | g_auto_mask.load();
+  const uint16_t press = g_auto_mask.load();
+  const uint16_t buttons =
+      uint16_t(base[state + 4] << 8 | base[state + 5]) | (press & ~(tbc::cheats::kPressRT | tbc::cheats::kPressLT));
   base[state + 4] = uint8_t(buttons >> 8);
   base[state + 5] = uint8_t(buttons);
+  if (press & tbc::cheats::kPressLT) base[state + 6] = 255;  // XINPUT_GAMEPAD: bLeftTrigger, bRightTrigger
+  if (press & tbc::cheats::kPressRT) base[state + 7] = 255;
 }
 
 void OnControllerState(uint8_t* base, uint32_t state) {

@@ -31,8 +31,12 @@ struct ButtonField {
   bool ok = false;
 };
 ButtonField ButtonFieldOf(const PPCContext& ctx, uint8_t* base, uint32_t cls);
-// The face button a name stands for (kInputKey_Y, ..._X, Triangle...): its XInput mask, 0 when it names none.
+// The button a name stands for (kInputKey_Y, ..._X, _RT, _LT, _RS, Triangle...): its press mask (XInput's, or
+// kPressRT / kPressLT below), 0 when it names none.
 uint16_t ButtonOfName(std::string name);
+// Triggers in an auto-QTE press mask: bits XInput's buttons don't use, turned into a fully pressed trigger when the
+// press is applied (qte.cpp AutoPress). RS (the right stick's click) is XInput's own 0x0080.
+constexpr uint16_t kPressRT = 0x0400, kPressLT = 0x0800, kPressRS = 0x0080;
 // Development: logs an object and every object inside it (its UI widgets and their components), with their set
 // values, object references and strings.
 void DumpTree(const PPCContext& ctx, uint8_t* base, uint32_t root, const char* what);

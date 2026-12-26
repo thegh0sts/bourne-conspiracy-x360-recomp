@@ -348,6 +348,10 @@ uint16_t ButtonOfName(std::string name) {
   if (last == "X" || last == "BUTTONX" || (last.size() <= 7 && tail == "X" && Contains(last, "BUTTON"))) return 0x4000;
   if (last == "B" || last == "BUTTONB" || (last.size() <= 7 && tail == "B" && Contains(last, "BUTTON"))) return 0x2000;
   if (last == "A" || last == "BUTTONA" || (last.size() <= 7 && tail == "A" && Contains(last, "BUTTON"))) return 0x1000;
+  // Some QTEs ask for a trigger or the right stick (kInputKey_RT = 5, seen 27 Dec).
+  if (last == "RT") return kPressRT;
+  if (last == "LT") return kPressLT;
+  if (last == "RS") return kPressRS;
   return 0;
 }
 
